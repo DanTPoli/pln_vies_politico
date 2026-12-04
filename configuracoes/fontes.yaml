@@ -75,16 +75,16 @@ fontes:
     termos_mascarados: ["CNN Brasil", "CNN"]
 
   # --- DIREITA ---
-  - id: jovem_pan
-    nome: "Jovem Pan"
+  - id: revista_oeste
+    nome: "Revista Oeste"
     urls_feed:
-      - "https://jovempan.com.br/feed"
+      - "https://revistaoeste.com/feed/"
     grupo_divisao: treino
     espectro: direita
     direcao_padrao: 0.70
     intensidade_padrao: 0.65
-    padroes_url_opiniao: ["/opiniao-", "/comentaristas/", "/colunas/"]
-    termos_mascarados: ["Jovem Pan", "JP News", "Jovem Pan News"]
+    padroes_url_opiniao: ["/opiniao/", "/colunistas/", "/revista/"]
+    termos_mascarados: ["Revista Oeste", "Oeste"]
 
   - id: o_antagonista
     nome: "O Antagonista"
