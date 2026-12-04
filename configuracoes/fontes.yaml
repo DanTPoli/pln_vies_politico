@@ -50,6 +50,7 @@ fontes:
     direcao_padrao: 0.00
     intensidade_padrao: 0.15
     padroes_url_opiniao: []
+    padroes_url_obrigatorios: ["/noticia/"]
     termos_mascarados: ["Agência Brasil", "Agencia Brasil", "EBC"]
 
   - id: bbc_brasil
@@ -61,6 +62,7 @@ fontes:
     direcao_padrao: 0.00
     intensidade_padrao: 0.20
     padroes_url_opiniao: ["/opiniao/"]
+    padroes_url_obrigatorios: ["/portuguese/"]
     termos_mascarados: ["BBC News Brasil", "BBC Brasil", "BBC"]
 
   - id: cnn_brasil
