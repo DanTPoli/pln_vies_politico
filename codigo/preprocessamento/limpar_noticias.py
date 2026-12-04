@@ -97,10 +97,17 @@ PADROES_LINHA_RUIDO = [
     r"^a opini[aã]o de colunistas e articulistas n[aã]o representa\b.*$",
     r"^este conte[úu]do foi criado com aux[ií]lio de intelig[eê]ncia artificial\b.*$",
     r"^conte[úu]do produzido com aux[ií]lio de ia\b.*$",
+    # Chamadas "+ Leia mais / + Entenda", coluna No Ponto e metadados residuais
+    r"^(leia mais|entenda mais|mais sobre)\b.*$",
+    r"^entenda\b.*\b(revista\s+)?oeste\b.*$",
+    r"^a coluna no ponto analisa e traz informa[cç][oõ]es\b.*$",
+    r"^(?:[\w\s]{2,30},\s*)?com informa[cç][oõ]es\b.*$",
+    r"^published\b.*$",
+    r"^a ordem de apresenta[cç][aã]o da agenda dos candidatos\b.*$",
 ]
 REGEX_LINHAS_RUIDO = [re.compile(p, re.IGNORECASE) for p in PADROES_LINHA_RUIDO]
 
-REGEX_PREFIXO_MARCADOR = re.compile(r"^[\s\-*•–—>📲📢🔔👉❗✅]+")
+REGEX_PREFIXO_MARCADOR = re.compile(r"^[\s\-*•–—>+📲📢🔔👉❗✅]+")
 REGEX_URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 REGEX_EMAIL = re.compile(r"\b[\w\.-]+@[\w\.-]+\.\w+\b", re.IGNORECASE)
 REGEX_ESPACOS = re.compile(r"[ \t]+")
