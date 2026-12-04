@@ -1,7 +1,11 @@
+import argparse
 import json
 import math
+import os
 from pathlib import Path
 import random
+
+os.environ.setdefault("USE_HUB_KERNELS", "0")
 
 import numpy as np
 import pandas as pd
@@ -10,7 +14,12 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
-from transformers import AutoTokenizer, get_linear_schedule_with_warmup
+from transformers import (
+    AutoTokenizer,
+    get_cosine_schedule_with_warmup,
+    get_linear_schedule_with_warmup,
+    logging as hf_logging,
+)
 import yaml
 
 from codigo.treinamento.modelo_duas_saidas import ModeloViesDuasSaidas
@@ -50,14 +59,42 @@ class ConjuntoNoticias(Dataset):
         }
 
 
-def criar_funcao_lote(tokenizador, comprimento_maximo: int):
+def tokenizar_inicio_fim(
+    texto: str,
+    tokenizador,
+    comprimento_maximo: int,
+    tokens_inicio: int,
+    tokens_fim: int,
+) -> list[int]:
+    ids_conteudo = tokenizador.encode(texto, add_special_tokens=False)
+    limite_conteudo = comprimento_maximo - 2
+
+    if len(ids_conteudo) > limite_conteudo:
+        n_inicio = min(tokens_inicio, limite_conteudo)
+        n_fim = min(tokens_fim, limite_conteudo - n_inicio)
+        parte_fim = ids_conteudo[-n_fim:] if n_fim > 0 else []
+        ids_conteudo = ids_conteudo[:n_inicio] + parte_fim
+
+    return [tokenizador.cls_token_id] + ids_conteudo + [tokenizador.sep_token_id]
+
+
+def criar_funcao_lote(
+    tokenizador,
+    comprimento_maximo: int,
+    tokens_inicio: int,
+    tokens_fim: int,
+):
     def montar_lote(itens: list[dict]) -> dict:
-        textos = [item["texto"] for item in itens]
-        codificado = tokenizador(
-            textos,
+        lista_ids = [
+            tokenizar_inicio_fim(
+                item["texto"], tokenizador, comprimento_maximo, tokens_inicio, tokens_fim
+            )
+            for item in itens
+        ]
+        mascaras = [[1] * len(seq) for seq in lista_ids]
+        codificado = tokenizador.pad(
+            {"input_ids": lista_ids, "attention_mask": mascaras},
             padding=True,
-            truncation=True,
-            max_length=comprimento_maximo,
             return_tensors="pt",
         )
         codificado["direcao"] = torch.tensor(
@@ -85,17 +122,52 @@ def calcular_metricas(y_real: np.ndarray, y_previsto: np.ndarray) -> dict:
     }
 
 
-def criar_criterio_perda(nome_perda: str) -> nn.Module:
-    if nome_perda.lower() == "huber":
-        return nn.HuberLoss(delta=0.5)
-    return nn.MSELoss()
+def criar_criterios(cfg_treino: dict) -> tuple[nn.Module, nn.Module, float]:
+    nome_perda = str(cfg_treino.get("funcao_perda", "huber")).lower()
+    peso_int = float(cfg_treino.get("peso_perda_intensidade", 2.0))
+    if nome_perda == "huber":
+        delta_dir = float(cfg_treino.get("delta_huber_direcao", 0.5))
+        delta_int = float(cfg_treino.get("delta_huber_intensidade", 0.25))
+        return nn.HuberLoss(delta=delta_dir), nn.HuberLoss(delta=delta_int), peso_int
+    return nn.MSELoss(), nn.MSELoss(), peso_int
+
+
+def montar_grupos_otimizador(
+    modelo: ModeloViesDuasSaidas,
+    lr_codificador: float,
+    lr_cabecas: float,
+    decaimento_peso: float,
+) -> list[dict]:
+    sem_decaimento = ("bias", "LayerNorm.weight", "LayerNorm.bias")
+    grupos = {
+        "cod_dec": [],
+        "cod_sem": [],
+        "cab_dec": [],
+        "cab_sem": [],
+    }
+    for nome, param in modelo.named_parameters():
+        if not param.requires_grad:
+            continue
+        eh_cabeca = nome.startswith(("cabeca_direcao", "cabeca_intensidade"))
+        sem_dec = any(termo in nome for termo in sem_decaimento)
+        chave = ("cab_" if eh_cabeca else "cod_") + ("sem" if sem_dec else "dec")
+        grupos[chave].append(param)
+
+    return [
+        {"params": grupos["cod_dec"], "lr": lr_codificador, "weight_decay": decaimento_peso},
+        {"params": grupos["cod_sem"], "lr": lr_codificador, "weight_decay": 0.0},
+        {"params": grupos["cab_dec"], "lr": lr_cabecas, "weight_decay": decaimento_peso},
+        {"params": grupos["cab_sem"], "lr": lr_cabecas, "weight_decay": 0.0},
+    ]
 
 
 @torch.no_grad()
 def avaliar_modelo(
     modelo: nn.Module,
     carregador: DataLoader,
-    criterio: nn.Module,
+    criterio_dir: nn.Module,
+    criterio_int: nn.Module,
+    peso_int: float,
     dispositivo: torch.device,
     usar_fp16: bool,
 ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -112,7 +184,7 @@ def avaliar_modelo(
 
         with torch.amp.autocast("cuda", enabled=usar_fp16):
             prev_dir, prev_int = modelo(input_ids=input_ids, attention_mask=attention_mask)
-            perda = criterio(prev_dir, alvo_dir) + criterio(prev_int, alvo_int)
+            perda = criterio_dir(prev_dir, alvo_dir) + peso_int * criterio_int(prev_int, alvo_int)
 
         perdas.append(float(perda.item()))
         reais_dir.append(alvo_dir.cpu().numpy())
@@ -129,38 +201,54 @@ def avaliar_modelo(
     )
 
 
-def treinar_bertimbau() -> None:
+def treinar_bertimbau(experimento: str = "400") -> None:
+    hf_logging.set_verbosity_error()
     cfg = carregar_yaml(CAMINHO_TREINO)
     semente = int(cfg["projeto"]["semente_aleatoria"])
     fixar_semente(semente)
 
     usar_cuda = torch.cuda.is_available()
     dispositivo = torch.device("cuda" if usar_cuda else "cpu")
-    usar_fp16 = bool(cfg["treinamento"]["precisao_mista_fp16"]) and usar_cuda
 
-    nome_modelo = cfg["modelo"]["modelo_base"]
-    comprimento_maximo = int(cfg["modelo"]["comprimento_maximo_tokens"])
-    taxa_dropout = float(cfg["modelo"]["taxa_dropout"])
+    cfg_mod = cfg["modelo"]
+    cfg_tr = cfg["treinamento"]
+    usar_fp16 = bool(cfg_tr["precisao_mista_fp16"]) and usar_cuda
 
-    tamanho_lote = int(cfg["treinamento"]["tamanho_lote"])
-    passos_acumulacao = int(cfg["treinamento"]["passos_acumulacao_gradiente"])
-    epocas = int(cfg["treinamento"]["epocas"])
-    taxa_aprendizado = float(cfg["treinamento"]["taxa_aprendizado"])
-    decaimento_peso = float(cfg["treinamento"]["decaimento_peso"])
-    proporcao_aquecimento = float(cfg["treinamento"]["proporcao_aquecimento"])
-    nome_perda = str(cfg["treinamento"]["funcao_perda"])
+    nome_modelo = cfg_mod["modelo_base"]
+    comprimento_maximo = int(cfg_mod["comprimento_maximo_tokens"])
+    tokens_inicio = int(cfg_mod.get("tokens_inicio", 382))
+    tokens_fim = int(cfg_mod.get("tokens_fim", 128))
+    taxa_dropout = float(cfg_mod["taxa_dropout"])
+    multi_sample_dropout = bool(cfg_mod.get("multi_sample_dropout", True))
+
+    tamanho_lote = int(cfg_tr["tamanho_lote"])
+    passos_acumulacao = int(cfg_tr["passos_acumulacao_gradiente"])
+    epocas = int(cfg_tr["epocas"])
+    paciencia = int(cfg_tr.get("paciencia_parada_antecipada", 2))
+    lr_codificador = float(cfg_tr["taxa_aprendizado"])
+    lr_cabecas = float(cfg_tr.get("taxa_aprendizado_cabecas", lr_codificador * 5))
+    decaimento_peso = float(cfg_tr["decaimento_peso"])
+    proporcao_aquecimento = float(cfg_tr["proporcao_aquecimento"])
+    tipo_agendador = str(cfg_tr.get("agendador", "cosseno")).lower()
 
     dir_processados = Path(cfg["dados"]["diretorio_processados"])
     df_treino = pd.read_parquet(dir_processados / "treino.parquet")
     df_validacao = pd.read_parquet(dir_processados / "validacao.parquet")
     df_teste = pd.read_parquet(dir_processados / "teste.parquet")
 
-    print(f"Dispositivo: {dispositivo} | FP16: {usar_fp16} | Modelo base: {nome_modelo}")
+    print(
+        f"Experimento: {experimento} | Dispositivo: {dispositivo} | FP16: {usar_fp16}\n"
+        f"Modelo base: {nome_modelo} | Truncamento: inicio({tokens_inicio}) + fim({tokens_fim})\n"
+        f"Lote efetivo: {tamanho_lote * passos_acumulacao} | "
+        f"LR codificador/cabecas: {lr_codificador:.1e} / {lr_cabecas:.1e}"
+    )
     if usar_cuda:
         torch.cuda.reset_peak_memory_stats()
 
     tokenizador = AutoTokenizer.from_pretrained(nome_modelo)
-    funcao_lote = criar_funcao_lote(tokenizador, comprimento_maximo)
+    funcao_lote = criar_funcao_lote(
+        tokenizador, comprimento_maximo, tokens_inicio, tokens_fim
+    )
 
     loader_treino = DataLoader(
         ConjuntoNoticias(df_treino),
@@ -184,32 +272,48 @@ def treinar_bertimbau() -> None:
         collate_fn=funcao_lote,
     )
 
-    modelo = ModeloViesDuasSaidas(nome_modelo, taxa_dropout=taxa_dropout).to(dispositivo)
-    criterio = criar_criterio_perda(nome_perda)
-    otimizador = torch.optim.AdamW(
-        modelo.parameters(),
-        lr=taxa_aprendizado,
-        weight_decay=decaimento_peso,
+    modelo = ModeloViesDuasSaidas(
+        nome_modelo,
+        taxa_dropout=taxa_dropout,
+        multi_sample_dropout=multi_sample_dropout,
+    ).to(dispositivo)
+
+    criterio_dir, criterio_int, peso_int = criar_criterios(cfg_tr)
+    grupos_otim = montar_grupos_otimizador(
+        modelo, lr_codificador, lr_cabecas, decaimento_peso
     )
+    otimizador = torch.optim.AdamW(grupos_otim)
 
     passos_por_epoca = math.ceil(len(loader_treino) / passos_acumulacao)
     total_passos = passos_por_epoca * epocas
     passos_aquecimento = int(total_passos * proporcao_aquecimento)
-    agendador = get_linear_schedule_with_warmup(
-        otimizador,
-        num_warmup_steps=passos_aquecimento,
-        num_training_steps=total_passos,
-    )
+
+    if tipo_agendador == "cosseno":
+        agendador = get_cosine_schedule_with_warmup(
+            otimizador,
+            num_warmup_steps=passos_aquecimento,
+            num_training_steps=total_passos,
+        )
+    else:
+        agendador = get_linear_schedule_with_warmup(
+            otimizador,
+            num_warmup_steps=passos_aquecimento,
+            num_training_steps=total_passos,
+        )
     escalonador = torch.amp.GradScaler("cuda", enabled=usar_fp16)
 
-    dir_modelo = Path("modelos/bertimbau_piloto")
+    dir_modelo = Path(f"modelos/bertimbau_{experimento}")
     dir_modelo.mkdir(parents=True, exist_ok=True)
     caminho_pesos = dir_modelo / "melhor_modelo.pt"
 
     melhor_perda_val = float("inf")
+    epocas_sem_melhora = 0
     historico_epocas = []
 
-    print(f"\nIniciando fine-tuning por {epocas} epocas ({len(df_treino)} artigos de treino)...\n")
+    print(
+        f"\nIniciando fine-tuning por ate {epocas} epocas "
+        f"({len(df_treino)} treino | {len(df_validacao)} validacao | {len(df_teste)} teste)...\n"
+    )
 
     for epoca in range(1, epocas + 1):
         modelo.train()
@@ -225,7 +329,9 @@ def treinar_bertimbau() -> None:
 
             with torch.amp.autocast("cuda", enabled=usar_fp16):
                 prev_dir, prev_int = modelo(input_ids=input_ids, attention_mask=attention_mask)
-                perda_bruta = criterio(prev_dir, alvo_dir) + criterio(prev_int, alvo_int)
+                perda_bruta = criterio_dir(prev_dir, alvo_dir) + peso_int * criterio_int(
+                    prev_int, alvo_int
+                )
                 perda_norm = perda_bruta / passos_acumulacao
 
             escalonador.scale(perda_norm).backward()
@@ -242,7 +348,13 @@ def treinar_bertimbau() -> None:
             barra.set_postfix(perda=f"{np.mean(perdas_treino):.4f}")
 
         perda_val, r_dir, p_dir, r_int, p_int = avaliar_modelo(
-            modelo, loader_validacao, criterio, dispositivo, usar_fp16
+            modelo,
+            loader_validacao,
+            criterio_dir,
+            criterio_int,
+            peso_int,
+            dispositivo,
+            usar_fp16,
         )
         met_dir_val = calcular_metricas(r_dir, p_dir)
         met_int_val = calcular_metricas(r_int, p_int)
@@ -259,8 +371,11 @@ def treinar_bertimbau() -> None:
         marcador = ""
         if perda_val < melhor_perda_val:
             melhor_perda_val = perda_val
+            epocas_sem_melhora = 0
             torch.save(modelo.state_dict(), caminho_pesos)
             marcador = " [melhor]"
+        else:
+            epocas_sem_melhora += 1
 
         print(
             f"  Epoca {epoca}: perda_treino={resumo_epoca['perda_treino']:.4f} | "
@@ -269,14 +384,29 @@ def treinar_bertimbau() -> None:
             f"val_int_r={met_int_val['correlacao_pearson']:+.3f}{marcador}"
         )
 
-    # Recarrega o melhor checkpoint para avaliacao final
+        if epocas_sem_melhora >= paciencia:
+            print(f"  Parada antecipada acionada apos {paciencia} epocas sem melhora na validacao.")
+            break
+
     modelo.load_state_dict(torch.load(caminho_pesos, map_location=dispositivo, weights_only=True))
 
     _, r_dir_val, p_dir_val, r_int_val, p_int_val = avaliar_modelo(
-        modelo, loader_validacao, criterio, dispositivo, usar_fp16
+        modelo,
+        loader_validacao,
+        criterio_dir,
+        criterio_int,
+        peso_int,
+        dispositivo,
+        usar_fp16,
     )
     _, r_dir_tst, p_dir_tst, r_int_tst, p_int_tst = avaliar_modelo(
-        modelo, loader_teste, criterio, dispositivo, usar_fp16
+        modelo,
+        loader_teste,
+        criterio_dir,
+        criterio_int,
+        peso_int,
+        dispositivo,
+        usar_fp16,
     )
 
     met_val = {
@@ -329,12 +459,15 @@ def treinar_bertimbau() -> None:
             f"{resumo_fonte['intensidade_prevista_media']:>9.3f}"
         )
 
-    # Salva tokenizador e metadados junto ao checkpoint (pasta modelos/ ignorada no Git)
     tokenizador.save_pretrained(dir_modelo)
     metadados = {
+        "experimento": experimento,
         "modelo_base": nome_modelo,
         "comprimento_maximo_tokens": comprimento_maximo,
+        "tokens_inicio": tokens_inicio,
+        "tokens_fim": tokens_fim,
         "taxa_dropout": taxa_dropout,
+        "multi_sample_dropout": multi_sample_dropout,
         "coluna_texto": COLUNA_TEXTO,
         "restricoes_saida": {"direcao": "tanh [-1, 1]", "intensidade": "sigmoid [0, 1]"},
     }
@@ -342,14 +475,20 @@ def treinar_bertimbau() -> None:
         json.dump(metadados, arquivo, ensure_ascii=False, indent=2)
 
     relatorio = {
-        "modelo": "bertimbau_duas_saidas_piloto",
+        "modelo": f"bertimbau_duas_saidas_{experimento}",
+        "experimento": experimento,
         "modelo_base": nome_modelo,
+        "artigos": {
+            "treino": int(len(df_treino)),
+            "validacao": int(len(df_validacao)),
+            "teste": int(len(df_teste)),
+        },
         "pico_vram_mb": pico_vram_mb,
         "historico_epocas": historico_epocas,
         "metricas": {"validacao": met_val, "teste": met_tst},
         "teste_por_fonte": teste_por_fonte,
     }
-    caminho_relatorio = Path("relatorios/metricas_bertimbau_piloto.json")
+    caminho_relatorio = Path(f"relatorios/metricas_bertimbau_{experimento}.json")
     with caminho_relatorio.open("w", encoding="utf-8") as arquivo:
         json.dump(relatorio, arquivo, ensure_ascii=False, indent=2)
 
@@ -358,4 +497,12 @@ def treinar_bertimbau() -> None:
 
 
 if __name__ == "__main__":
-    treinar_bertimbau()
+    parser = argparse.ArgumentParser(description="Fine-tuning do BERTimbau com duas saidas.")
+    parser.add_argument(
+        "--experimento",
+        type=str,
+        default="400",
+        help="Nome/sufixo do experimento para versionar checkpoint e relatorio (ex.: 400).",
+    )
+    args = parser.parse_args()
+    treinar_bertimbau(experimento=args.experimento)

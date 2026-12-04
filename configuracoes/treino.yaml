@@ -5,7 +5,10 @@ projeto:
 modelo:
   modelo_base: neuralmind/bert-base-portuguese-cased
   comprimento_maximo_tokens: 512
+  tokens_inicio: 382
+  tokens_fim: 128
   taxa_dropout: 0.2
+  multi_sample_dropout: true
   saidas:
     - nome: direcao
       valor_minimo: -1.0
@@ -15,15 +18,21 @@ modelo:
       valor_maximo: 1.0
 
 treinamento:
-  # Lote efetivo = 8 * 2 = 16 sem estourar os 6 GB de VRAM
+  # Lote efetivo = 8 * 4 = 32 sem estourar os 6 GB de VRAM
   tamanho_lote: 8
-  passos_acumulacao_gradiente: 2
+  passos_acumulacao_gradiente: 4
   precisao_mista_fp16: true
-  epocas: 4
+  epocas: 6
+  paciencia_parada_antecipada: 2
   taxa_aprendizado: 2.0e-5
-  decaimento_peso: 0.01
+  taxa_aprendizado_cabecas: 1.0e-4
+  decaimento_peso: 0.05
   proporcao_aquecimento: 0.1
-  funcao_perda: huber # Mais resistente a ruidos nos rotulos herdados do portal
+  agendador: cosseno
+  funcao_perda: huber
+  delta_huber_direcao: 0.5
+  delta_huber_intensidade: 0.25
+  peso_perda_intensidade: 2.0
 
 dados:
   minimo_palavras: 80
