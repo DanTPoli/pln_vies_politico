@@ -1,0 +1,237 @@
+{
+  "modelo": "baseline_tfidf_ridge",
+  "coluna_texto": "texto_completo",
+  "vocabulario_termos": 17846,
+  "metricas": {
+    "validacao": {
+      "direcao": {
+        "mae": 0.3824,
+        "rmse": 0.4697,
+        "correlacao_pearson": 0.7182
+      },
+      "intensidade": {
+        "mae": 0.1551,
+        "rmse": 0.1785,
+        "correlacao_pearson": 0.7402
+      }
+    },
+    "teste": {
+      "direcao": {
+        "mae": 0.5765,
+        "rmse": 0.6791,
+        "correlacao_pearson": -0.0222
+      },
+      "intensidade": {
+        "mae": 0.2869,
+        "rmse": 0.2969,
+        "correlacao_pearson": 0.0284
+      }
+    }
+  },
+  "teste_por_fonte": {
+    "brasil_247": {
+      "direcao_real_media": -0.85,
+      "direcao_prevista_media": 0.002,
+      "intensidade_real_media": 0.76,
+      "intensidade_prevista_media": 0.49
+    },
+    "cnn_brasil": {
+      "direcao_real_media": 0.0,
+      "direcao_prevista_media": -0.042,
+      "intensidade_real_media": 0.25,
+      "intensidade_prevista_media": 0.499
+    },
+    "pleno_news": {
+      "direcao_real_media": 0.8,
+      "direcao_prevista_media": -0.001,
+      "intensidade_real_media": 0.85,
+      "intensidade_prevista_media": 0.508
+    }
+  },
+  "auditoria_termos": {
+    "puxam_esquerda": [
+      [
+        "extrema",
+        -0.21
+      ],
+      [
+        "jornalismo",
+        -0.185
+      ],
+      [
+        "importa",
+        -0.185
+      ],
+      [
+        "congresso",
+        -0.18
+      ],
+      [
+        "trabalhadores",
+        -0.179
+      ],
+      [
+        "sua",
+        -0.172
+      ],
+      [
+        "direita",
+        -0.163
+      ],
+      [
+        "extrema direita",
+        -0.161
+      ],
+      [
+        "música",
+        -0.159
+      ],
+      [
+        "democracia",
+        -0.159
+      ],
+      [
+        "este",
+        -0.156
+      ],
+      [
+        "feira",
+        -0.155
+      ]
+    ],
+    "puxam_direita": [
+      [
+        "vale",
+        0.269
+      ],
+      [
+        "ia",
+        0.177
+      ],
+      [
+        "por que",
+        0.163
+      ],
+      [
+        "depois",
+        0.146
+      ],
+      [
+        "costuma",
+        0.143
+      ],
+      [
+        "confira",
+        0.136
+      ],
+      [
+        "aparece",
+        0.136
+      ],
+      [
+        "quem",
+        0.135
+      ],
+      [
+        "antes de",
+        0.133
+      ],
+      [
+        "crusoé",
+        0.131
+      ],
+      [
+        "resumo",
+        0.128
+      ],
+      [
+        "mar",
+        0.128
+      ]
+    ],
+    "puxam_factual": [
+      [
+        "zika",
+        -0.093
+      ],
+      [
+        "foram",
+        -0.091
+      ],
+      [
+        "passado",
+        -0.09
+      ],
+      [
+        "ano passado",
+        -0.088
+      ],
+      [
+        "hoje",
+        -0.083
+      ],
+      [
+        "casos",
+        -0.083
+      ],
+      [
+        "ano",
+        -0.081
+      ],
+      [
+        "crédito",
+        -0.08
+      ],
+      [
+        "store",
+        -0.079
+      ],
+      [
+        "aqui na",
+        -0.079
+      ]
+    ],
+    "puxam_opinativo": [
+      [
+        "vale",
+        0.065
+      ],
+      [
+        "trabalhadores",
+        0.061
+      ],
+      [
+        "nesta sexta",
+        0.059
+      ],
+      [
+        "quem",
+        0.058
+      ],
+      [
+        "artigo",
+        0.056
+      ],
+      [
+        "formação",
+        0.056
+      ],
+      [
+        "linha",
+        0.056
+      ],
+      [
+        "diferentes",
+        0.052
+      ],
+      [
+        "em de",
+        0.051
+      ],
+      [
+        "centro",
+        0.05
+      ]
+    ]
+  }
+}
