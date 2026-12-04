@@ -1,0 +1,243 @@
+{
+  "modelo": "baseline_tfidf_ridge_400",
+  "experimento": "400",
+  "coluna_texto": "texto_completo",
+  "artigos": {
+    "treino": 1872,
+    "validacao": 468,
+    "teste": 1187
+  },
+  "vocabulario_termos": 86570,
+  "metricas": {
+    "validacao": {
+      "direcao": {
+        "mae": 0.2096,
+        "rmse": 0.2916,
+        "correlacao_pearson": 0.886
+      },
+      "intensidade": {
+        "mae": 0.1021,
+        "rmse": 0.1329,
+        "correlacao_pearson": 0.8549
+      }
+    },
+    "teste": {
+      "direcao": {
+        "mae": 0.5404,
+        "rmse": 0.6383,
+        "correlacao_pearson": 0.361
+      },
+      "intensidade": {
+        "mae": 0.2266,
+        "rmse": 0.2407,
+        "correlacao_pearson": 0.243
+      }
+    }
+  },
+  "teste_por_fonte": {
+    "brasil_247": {
+      "direcao_real_media": -0.85,
+      "direcao_prevista_media": -0.026,
+      "intensidade_real_media": 0.771,
+      "intensidade_prevista_media": 0.517
+    },
+    "cnn_brasil": {
+      "direcao_real_media": 0.0,
+      "direcao_prevista_media": 0.048,
+      "intensidade_real_media": 0.276,
+      "intensidade_prevista_media": 0.478
+    },
+    "pleno_news": {
+      "direcao_real_media": 0.8,
+      "direcao_prevista_media": 0.103,
+      "intensidade_real_media": 0.715,
+      "intensidade_prevista_media": 0.493
+    }
+  },
+  "auditoria_termos": {
+    "puxam_esquerda": [
+      [
+        "the",
+        -0.541
+      ],
+      [
+        "jornalismo",
+        -0.535
+      ],
+      [
+        "este",
+        -0.503
+      ],
+      [
+        "importa",
+        -0.488
+      ],
+      [
+        "to",
+        -0.472
+      ],
+      [
+        "and",
+        -0.463
+      ],
+      [
+        "cultura",
+        -0.448
+      ],
+      [
+        "in",
+        -0.44
+      ],
+      [
+        "povo",
+        -0.404
+      ],
+      [
+        "trabalhadores",
+        -0.395
+      ],
+      [
+        "of",
+        -0.377
+      ],
+      [
+        "às",
+        -0.372
+      ]
+    ],
+    "puxam_direita": [
+      [
+        "por que",
+        0.547
+      ],
+      [
+        "frase",
+        0.399
+      ],
+      [
+        "antes",
+        0.3
+      ],
+      [
+        "trabuco",
+        0.297
+      ],
+      [
+        "ajudam",
+        0.297
+      ],
+      [
+        "podem",
+        0.275
+      ],
+      [
+        "quem",
+        0.268
+      ],
+      [
+        "foto",
+        0.265
+      ],
+      [
+        "petista",
+        0.263
+      ],
+      [
+        "antes de",
+        0.263
+      ],
+      [
+        "aparece",
+        0.255
+      ],
+      [
+        "origem",
+        0.253
+      ]
+    ],
+    "puxam_factual": [
+      [
+        "hoje",
+        -0.44
+      ],
+      [
+        "disse",
+        -0.285
+      ],
+      [
+        "zika",
+        -0.221
+      ],
+      [
+        "diz",
+        -0.217
+      ],
+      [
+        "foram",
+        -0.199
+      ],
+      [
+        "carnaval",
+        -0.188
+      ],
+      [
+        "vírus",
+        -0.179
+      ],
+      [
+        "ano passado",
+        -0.176
+      ],
+      [
+        "flávio",
+        -0.175
+      ],
+      [
+        "author",
+        -0.166
+      ]
+    ],
+    "puxam_opinativo": [
+      [
+        "nesta",
+        0.157
+      ],
+      [
+        "trabuco",
+        0.148
+      ],
+      [
+        "de dezembro",
+        0.144
+      ],
+      [
+        "como",
+        0.143
+      ],
+      [
+        "de novembro",
+        0.138
+      ],
+      [
+        "quem",
+        0.135
+      ],
+      [
+        "reais",
+        0.134
+      ],
+      [
+        "sem",
+        0.126
+      ],
+      [
+        "luta",
+        0.124
+      ],
+      [
+        "novembro",
+        0.12
+      ]
+    ]
+  }
+}

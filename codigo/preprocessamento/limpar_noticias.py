@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import unicodedata
+from urllib.parse import urlparse
 
 import pandas as pd
 import yaml
@@ -16,6 +17,10 @@ CAMINHO_TREINO = Path("configuracoes/treino.yaml")
 PADROES_LINHA_RUIDO = [
     r"^\s*(leia tamb[eé]m|veja tamb[eé]m|saiba mais|confira tamb[eé]m|assista|ou[cç]a)\b.*$",
     r"^\s*(siga|acompanhe|inscreva-se|receba|entre no grupo|fa[cç]a parte)\b.*(whatsapp|telegram|youtube|instagram|canal|newsletter|not[ií]cias).*$",
+    r"^\s*(baixe|dispon[ií]vel|acesse)\b.*(app store|google play|play store|aplicativo|app)\b.*$",
+    r"^\s*(apoie|contribua|assine|torne-se assinante|fa[cç]a uma assinatura)\b.*$",
+    r"^\s*.*jornalismo (independente|de qualidade|que importa).*$",
+    r"^\s*(ou[cç]a|assista)\s+(ao|o|a)\s+(epis[oó]dio|v[ií]deo|podcast|programa)\b.*$",
     r"^\s*(compartilhe|publique|imprima|comente|denuncie erro)\b.*$",
     r"^\s*(foto|fotos|cr[eé]dito|cr[eé]ditos|imagem|reprodu[cç][aã]o|arte)\s*[:/-].*$",
     r"^\s*(por|da|de)\s+(reda[cç][aã]o|ag[eê]ncia|reportagem)\b.*$",
@@ -36,6 +41,16 @@ def carregar_yaml(caminho: Path) -> dict:
         return yaml.safe_load(arquivo)
 
 
+def normalizar_url(url: str) -> str:
+    if not url:
+        return ""
+    analisada = urlparse(url.strip())
+    if not analisada.scheme or not analisada.netloc:
+        return url.strip().rstrip("/")
+    caminho = analisada.path.rstrip("/") or "/"
+    return f"{analisada.scheme}://{analisada.netloc}{caminho}"
+
+
 def normalizar_unicode_e_espacos(texto: str) -> str:
     if not texto:
         return ""
@@ -52,7 +67,7 @@ def normalizar_unicode_e_espacos(texto: str) -> str:
             linhas_validas.append("")
             continue
         # Remove linhas curtas que batem com padroes de rodape/chamada
-        if len(linha_limpa) <= 180 and any(r.match(linha_limpa) for r in REGEX_LINHAS_RUIDO):
+        if len(linha_limpa) <= 200 and any(r.match(linha_limpa) for r in REGEX_LINHAS_RUIDO):
             continue
         linhas_validas.append(linha_limpa)
 
@@ -118,6 +133,9 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
     dir_intermediarios.mkdir(parents=True, exist_ok=True)
     minimo_palavras = int(cfg_treino["dados"]["minimo_palavras"])
 
+    segmentos_excluidos = [
+        s.lower() for s in cfg_fontes["coleta"].get("segmentos_url_excluidos", [])
+    ]
     mapa_fontes = {f["id"]: f for f in cfg_fontes["fontes"]}
     padroes_por_fonte = {
         id_f: compilar_regex_termos(dados_f.get("termos_mascarados", []))
@@ -145,6 +163,7 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
                 if id_fonte not in estatisticas:
                     estatisticas[id_fonte] = {
                         "lidos": 0,
+                        "fora_tema": 0,
                         "duplicados": 0,
                         "curtos": 0,
                         "salvos": 0,
@@ -153,7 +172,12 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
                 est = estatisticas[id_fonte]
                 est["lidos"] += 1
 
-                url_norm = reg.get("url", "").strip().rstrip("/")
+                url_norm = normalizar_url(reg.get("url", ""))
+                caminho_url = urlparse(url_norm).path.lower()
+                if segmentos_excluidos and any(seg in caminho_url for seg in segmentos_excluidos):
+                    est["fora_tema"] += 1
+                    continue
+
                 if url_norm in urls_vistas:
                     est["duplicados"] += 1
                     continue
@@ -185,7 +209,7 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
                 registros_limpos.append(
                     {
                         "id_artigo": hash_texto[:16],
-                        "url": reg.get("url", ""),
+                        "url": url_norm,
                         "id_fonte": id_fonte,
                         "nome_fonte": reg.get("nome_fonte", ""),
                         "grupo_divisao": reg.get("grupo_divisao", ""),
@@ -212,15 +236,16 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
 
     print(f"\nArquivo salvo em: {caminho_saida} ({len(df)} artigos validos)\n")
     print(
-        f"{'Fonte':<18} | {'Lidos':<5} | {'Duplic':<6} | {'Curtos':<6} | "
-        f"{'Salvos':<6} | {'Mascaras [PORTAL]'}"
+        f"{'Fonte':<18} | {'Lidos':<5} | {'Tema':<5} | {'Duplic':<6} | "
+        f"{'Curtos':<6} | {'Salvos':<6} | {'Mascaras [PORTAL]'}"
     )
-    print("-" * 76)
+    print("-" * 84)
     for id_fonte in sorted(estatisticas.keys()):
         e = estatisticas[id_fonte]
         print(
-            f"{id_fonte:<18} | {e['lidos']:<5} | {e['duplicados']:<6} | "
-            f"{e['curtos']:<6} | {e['salvos']:<6} | {e['mascaras_portal']}"
+            f"{id_fonte:<18} | {e['lidos']:<5} | {e['fora_tema']:<5} | "
+            f"{e['duplicados']:<6} | {e['curtos']:<6} | {e['salvos']:<6} | "
+            f"{e['mascaras_portal']}"
         )
 
     if inspecionar and not df.empty:

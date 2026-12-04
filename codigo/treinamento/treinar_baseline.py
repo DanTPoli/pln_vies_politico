@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 
@@ -49,7 +50,7 @@ def extrair_termos_extremos(
     return mais_negativos, mais_positivos
 
 
-def treinar_baseline() -> None:
+def treinar_baseline(experimento: str | None = None) -> None:
     cfg = carregar_yaml(CAMINHO_TREINO)
     semente = int(cfg["projeto"]["semente_aleatoria"])
     dir_processados = Path(cfg["dados"]["diretorio_processados"])
@@ -60,9 +61,10 @@ def treinar_baseline() -> None:
 
     vetorizador = TfidfVectorizer(
         ngram_range=(1, 2),
-        min_df=2,
+        min_df=3,
         max_df=0.90,
         sublinear_tf=True,
+        stop_words=["portal", "autor"],
         token_pattern=r"(?u)\b[a-zA-ZÀ-ÿ]{2,}\b",
     )
 
@@ -76,15 +78,25 @@ def treinar_baseline() -> None:
     modelo_direcao.fit(x_treino, df_treino["direcao_rotulo"].to_numpy())
     modelo_intensidade.fit(x_treino, df_treino["intensidade_rotulo"].to_numpy())
 
+    sufixo = f"_{experimento}" if experimento else ""
     relatorio = {
-        "modelo": "baseline_tfidf_ridge",
+        "modelo": f"baseline_tfidf_ridge{sufixo}",
+        "experimento": experimento or "padrao",
         "coluna_texto": COLUNA_TEXTO,
+        "artigos": {
+            "treino": int(len(df_treino)),
+            "validacao": int(len(df_validacao)),
+            "teste": int(len(df_teste)),
+        },
         "vocabulario_termos": int(len(vetorizador.get_feature_names_out())),
         "metricas": {},
         "teste_por_fonte": {},
     }
 
-    print(f"Vocabulario TF-IDF extraido: {relatorio['vocabulario_termos']} termos (1-2 gramas)\n")
+    print(
+        f"Experimento: {relatorio['experimento']} | "
+        f"Vocabulario TF-IDF: {relatorio['vocabulario_termos']} termos (1-2 gramas)\n"
+    )
     print(
         f"{'Conjunto':<10} | {'Saida':<11} | {'MAE':<7} | {'RMSE':<7} | {'Correlacao (r)'}"
     )
@@ -140,7 +152,6 @@ def treinar_baseline() -> None:
                     f"{resumo_fonte['intensidade_prevista_media']:>9.3f}"
                 )
 
-    # Auditoria de termos (detecta vazamento de estilo/portal)
     esq, dir_ = extrair_termos_extremos(vetorizador, modelo_direcao, top_n=12)
     factual, opinativo = extrair_termos_extremos(vetorizador, modelo_intensidade, top_n=10)
 
@@ -157,8 +168,7 @@ def treinar_baseline() -> None:
     print("Mais puxam para FACTUAL   :", ", ".join(f"{t} ({p:+.2f})" for t, p in factual))
     print("Mais puxam para OPINATIVO :", ", ".join(f"{t} ({p:+.2f})" for t, p in opinativo))
 
-    # Salva modelo em modelos/ (ignorado pelo Git) e metricas em relatorios/
-    dir_modelo = Path("modelos/baseline_tfidf")
+    dir_modelo = Path(f"modelos/baseline_tfidf{sufixo}")
     dir_modelo.mkdir(parents=True, exist_ok=True)
     joblib.dump(
         {
@@ -169,7 +179,7 @@ def treinar_baseline() -> None:
         dir_modelo / "baseline.joblib",
     )
 
-    caminho_relatorio = Path("relatorios/metricas_baseline.json")
+    caminho_relatorio = Path(f"relatorios/metricas_baseline{sufixo}.json")
     caminho_relatorio.parent.mkdir(parents=True, exist_ok=True)
     with caminho_relatorio.open("w", encoding="utf-8") as arquivo:
         json.dump(relatorio, arquivo, ensure_ascii=False, indent=2)
@@ -179,4 +189,12 @@ def treinar_baseline() -> None:
 
 
 if __name__ == "__main__":
-    treinar_baseline()
+    parser = argparse.ArgumentParser(description="Treina modelo baseline TF-IDF + Ridge.")
+    parser.add_argument(
+        "--experimento",
+        type=str,
+        default=None,
+        help="Sufixo opcional para versionar modelo e relatorio (ex.: 400).",
+    )
+    args = parser.parse_args()
+    treinar_baseline(experimento=args.experimento)
