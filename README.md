@@ -14,7 +14,7 @@ Pipeline de coleta, limpeza, treinamento e avaliação de modelos de NLP para es
 Ativar ambiente virtual manualmente no PowerShell:
 ```powershell
 .\.venv\Scripts\Activate.ps1
+```powershell
 
 Instalar dependências:
-```powershell
 pip install -r dependencias.txt
