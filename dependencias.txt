@@ -11,3 +11,9 @@ scikit-learn>=1.5.0
 transformers>=4.44.0
 datasets>=2.20.0
 accelerate>=0.33.0
+
+# Coleta e extracao de noticias (scraping)
+requests>=2.32.0
+trafilatura>=1.12.0
+feedparser>=6.0.11
+beautifulsoup4>=4.12.3

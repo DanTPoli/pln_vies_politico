@@ -13,15 +13,15 @@ venv/
 .env
 .env.*
 
-# Dados (ignora os arquivos de dados, preserva subpastas e .gitkeep)
-data/**
-!data/**/
-!data/**/.gitkeep
+# Dados (ignora arquivos de dados, preserva subpastas e .gitkeep)
+dados/**
+!dados/**/
+!dados/**/.gitkeep
 
 # Modelos treinados (ignora arquivos pesados, preserva .gitkeep)
-models/**
-!models/**/
-!models/**/.gitkeep
+modelos/**
+!modelos/**/
+!modelos/**/.gitkeep
 
 # Notebooks e logs locais
 .ipynb_checkpoints/
