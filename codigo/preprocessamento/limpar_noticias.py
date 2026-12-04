@@ -13,23 +13,75 @@ import yaml
 CAMINHO_FONTES = Path("configuracoes/fontes.yaml")
 CAMINHO_TREINO = Path("configuracoes/treino.yaml")
 
-# Padroes comuns de linhas de ruido em portais jornalisticos brasileiros
+# Palavras funcionais exclusivas para separar portugues de ingles/espanhol sem falsos positivos
+PALAVRAS_PT_EXCLUSIVAS = {
+    "não", "são", "dos", "das", "pelo", "pela", "também", "após", "até",
+    "estão", "foram", "disse", "ainda", "com", "uma", "mais", "sem", "hoje",
+    "então", "isso", "esse", "essa", "você", "governo", "ano", "anos",
+    "muito", "quando", "onde",
+}
+PALAVRAS_EN_EXCLUSIVAS = {
+    "the", "and", "with", "that", "from", "have", "has", "been", "this",
+    "they", "their", "which", "would", "were", "about", "said", "also",
+    "into", "between", "after", "other", "people", "government", "president",
+    "country",
+}
+PALAVRAS_ES_EXCLUSIVAS = {
+    "los", "las", "del", "pero", "según", "están", "también", "había",
+    "gobierno", "año", "años", "hacia", "quienes", "mientras", "dijo",
+    "muy", "cuando", "donde", "más", "fueron", "sin", "puede", "pueden",
+    "son", "con", "una",
+}
+
+# Padroes testados apos remover marcadores iniciais (-, *, emojis) da linha
 PADROES_LINHA_RUIDO = [
-    r"^\s*(leia tamb[eé]m|veja tamb[eé]m|saiba mais|confira tamb[eé]m|assista|ou[cç]a)\b.*$",
-    r"^\s*(siga|acompanhe|inscreva-se|receba|entre no grupo|fa[cç]a parte)\b.*(whatsapp|telegram|youtube|instagram|canal|newsletter|not[ií]cias).*$",
-    r"^\s*(baixe|dispon[ií]vel|acesse)\b.*(app store|google play|play store|aplicativo|app)\b.*$",
-    r"^\s*(apoie|contribua|assine|torne-se assinante|fa[cç]a uma assinatura)\b.*$",
-    r"^\s*.*jornalismo (independente|de qualidade|que importa).*$",
-    r"^\s*(ou[cç]a|assista)\s+(ao|o|a)\s+(epis[oó]dio|v[ií]deo|podcast|programa)\b.*$",
-    r"^\s*(compartilhe|publique|imprima|comente|denuncie erro)\b.*$",
-    r"^\s*(foto|fotos|cr[eé]dito|cr[eé]ditos|imagem|reprodu[cç][aã]o|arte)\s*[:/-].*$",
-    r"^\s*(por|da|de)\s+(reda[cç][aã]o|ag[eê]ncia|reportagem)\b.*$",
-    r"^\s*(publicado|atualizado|editado|edi[cç][aã]o)\s+(em|por|:).*$",
-    r"^\s*\*?\s*com informa[cç][oõ]es\s+(da|do|de)\b.*$",
-    r"^\s*todos os direitos reservados.*$",
+    # Genericos de portais brasileiros
+    r"^(leia tamb[eé]m|veja tamb[eé]m|saiba mais|confira tamb[eé]m|assista|ou[cç]a)\b.*$",
+    r"^(siga|acompanhe|inscreva-se|receba|entre no|entre em nosso|fa[cç]a parte)\b.*(whatsapp|telegram|youtube|instagram|canal|newsletter|not[ií]cias|atualiza[cç][oõ]es).*$",
+    r"^(baixe|dispon[ií]vel|acesse|novo app da)\b.*(app store|google play|play store|aplicativo|app|alertas).*$",
+    r"^(apoie|contribua|assine|torne-se assinante|fa[cç]a uma assinatura)\b.*$",
+    r"^.*jornalismo (independente|de qualidade|que importa|cr[ií]tico).*$",
+    r"^(ou[cç]a|assista)\s+(ao|o|a)\s+(epis[oó]dio|v[ií]deo|podcast|programa)\b.*$",
+    r"^(compartilhe|publique|imprima|comente|denuncie erro)\b.*$",
+    r"^(foto|fotos|cr[eé]dito|cr[eé]ditos|imagem|reprodu[cç][aã]o|arte)\s*[:/-].*$",
+    r"^(por|da|de)\s+(reda[cç][aã]o|ag[eê]ncia|reportagem)\b.*$",
+    r"^(publicado|atualizado|editado|edi[cç][aã]o)\s+(em|por|:).*$",
+    r"^com informa[cç][oõ]es\b.*$",
+    r"^sob supervis[aã]o de\b.*$",
+    r"^ver esse post no instagram\s*$",
+    r"^(relembre o caso|nota [àa] imprensa|ag[eê]ncia brasil|para ouvir e assistir)\s*$",
+    r"^todos os direitos reservados.*$",
+    # Metadados de leitura e autoria (BBC Brasil)
+    r"^author\s*,.*$",
+    r"^role\s*,.*$",
+    r"^tempo de leitura\s*:\s*\d+\s*min.*$",
+    # Banners de campanha institucional (CartaCapital)
+    r"^2026 j[aá] come[cç]ou\s*$",
+    r"^a amea[cç]a bolsonarista n[aã]o foi derrotada\b.*$",
+    r"^[àa]s v[eé]speras das elei[cç][oõ]es de 2026, o pa[ií]s volta\b.*$",
+    r"^o combate [àa] desigualdade nos importa\b.*$",
+    r"^se o bom jornalismo tamb[eé]m importa para voc[eê]\b.*$",
+    r"^muita gente esqueceu o que escreveu, disse ou defendeu\b.*$",
+    r"^estamos aqui, h[aá] mais de 30 anos, porque nos importamos\b.*$",
+    # Rodapes de radio, Pix e aviso editorial (Brasil de Fato)
+    r"^o jornal conex[aã]o\b.*vai ao ar.*$",
+    r"^fa[cç]a uma (sugest[aã]o de reportagem|contribui[cç][aã]o via pix)\b.*$",
+    r"^este [eé] um artigo de opini[aã]o e n[aã]o necessariamente representa\b.*$",
+    # Widgets financeiros e creditos (Brasil 247)
+    r"^fonte:\s*ag[eê]ncia xinhua\b.*$",
+    r"^cota[cç][aã]o e gr[aá]ficos do tradingview\b.*$",
+    r"^[úu]ltimos 12 meses at[eé]\b.*balan[cç]o mais recente.*$",
+    r"^(receita l[ií]quida|dividendos e jcp|lucro l[ií]quido|d[ií]vida bruta/pl|margem l[ií]quida)\s*$",
+    # Resumos de IA e guias climaticos (Revista Oeste)
+    r"^confira o resumo que a\b.*fez pra voc[eê].*$",
+    r"^receba nossas atualiza[cç][oõ]es.*$",
+    r"^faixas baseadas nas m[eé]dias climatol[oó]gicas\b.*$",
+    r"^o quadro abaixo mostra como o clima se comporta\b.*$",
+    r"^(o que saber antes de ir|passeios para a fam[ií]lia inteira)\s*$",
 ]
 REGEX_LINHAS_RUIDO = [re.compile(p, re.IGNORECASE) for p in PADROES_LINHA_RUIDO]
 
+REGEX_PREFIXO_MARCADOR = re.compile(r"^[\s\-*•–—>📲📢🔔👉]+")
 REGEX_URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 REGEX_EMAIL = re.compile(r"\b[\w\.-]+@[\w\.-]+\.\w+\b", re.IGNORECASE)
 REGEX_ESPACOS = re.compile(r"[ \t]+")
@@ -51,6 +103,24 @@ def normalizar_url(url: str) -> str:
     return f"{analisada.scheme}://{analisada.netloc}{caminho}"
 
 
+def detectar_idioma_texto(texto: str) -> str:
+    tokens = re.findall(r"[a-zà-ÿ]+", texto.lower())
+    if not tokens:
+        return "vazio"
+
+    qtd_pt = sum(1 for t in tokens if t in PALAVRAS_PT_EXCLUSIVAS)
+    qtd_en = sum(1 for t in tokens if t in PALAVRAS_EN_EXCLUSIVAS)
+    qtd_es = sum(1 for t in tokens if t in PALAVRAS_ES_EXCLUSIVAS)
+
+    if qtd_en >= 8 and qtd_en > qtd_pt:
+        return "en"
+    if qtd_es >= 8 and qtd_es > qtd_pt:
+        return "es"
+    if qtd_pt >= 3:
+        return "pt"
+    return "outro"
+
+
 def normalizar_unicode_e_espacos(texto: str) -> str:
     if not texto:
         return ""
@@ -66,8 +136,14 @@ def normalizar_unicode_e_espacos(texto: str) -> str:
         if not linha_limpa:
             linhas_validas.append("")
             continue
-        # Remove linhas curtas que batem com padroes de rodape/chamada
-        if len(linha_limpa) <= 200 and any(r.match(linha_limpa) for r in REGEX_LINHAS_RUIDO):
+
+        linha_sem_marcador = REGEX_PREFIXO_MARCADOR.sub("", linha_limpa).strip()
+        if not linha_sem_marcador:
+            continue
+
+        if len(linha_sem_marcador) <= 350 and any(
+            r.match(linha_sem_marcador) for r in REGEX_LINHAS_RUIDO
+        ):
             continue
         linhas_validas.append(linha_limpa)
 
@@ -77,7 +153,6 @@ def normalizar_unicode_e_espacos(texto: str) -> str:
 
 
 def compilar_regex_termos(termos: list[str]) -> list[re.Pattern]:
-    # Ordena do termo mais longo para o mais curto para evitar substituicoes parciais
     termos_unicos = sorted(
         {t.strip() for t in termos if t and len(t.strip()) >= 2},
         key=len,
@@ -113,7 +188,6 @@ def mascarar_texto(
         for padrao_autor in compilar_regex_termos(partes_autor):
             resultado, _ = padrao_autor.subn("[AUTOR]", resultado)
 
-    # Evita repeticoes consecutivas como "[PORTAL] [PORTAL]"
     resultado = re.sub(r"(\[PORTAL\]\s*){2,}", "[PORTAL] ", resultado)
     resultado = re.sub(r"(\[AUTOR\]\s*){2,}", "[AUTOR] ", resultado)
     return resultado.strip(), total_mascaras
@@ -163,7 +237,8 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
                 if id_fonte not in estatisticas:
                     estatisticas[id_fonte] = {
                         "lidos": 0,
-                        "fora_tema": 0,
+                        "tema": 0,
+                        "idioma": 0,
                         "duplicados": 0,
                         "curtos": 0,
                         "salvos": 0,
@@ -175,7 +250,7 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
                 url_norm = normalizar_url(reg.get("url", ""))
                 caminho_url = urlparse(url_norm).path.lower()
                 if segmentos_excluidos and any(seg in caminho_url for seg in segmentos_excluidos):
-                    est["fora_tema"] += 1
+                    est["tema"] += 1
                     continue
 
                 if url_norm in urls_vistas:
@@ -187,6 +262,10 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
 
                 titulo_norm = normalizar_unicode_e_espacos(reg.get("titulo", ""))
                 texto_norm = normalizar_unicode_e_espacos(reg.get("texto_bruto", ""))
+
+                if detectar_idioma_texto(texto_norm) != "pt":
+                    est["idioma"] += 1
+                    continue
 
                 titulo_limpo, m_titulo = mascarar_texto(titulo_norm, padroes, autor)
                 texto_limpo, m_texto = mascarar_texto(texto_norm, padroes, autor)
@@ -236,14 +315,14 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
 
     print(f"\nArquivo salvo em: {caminho_saida} ({len(df)} artigos validos)\n")
     print(
-        f"{'Fonte':<18} | {'Lidos':<5} | {'Tema':<5} | {'Duplic':<6} | "
-        f"{'Curtos':<6} | {'Salvos':<6} | {'Mascaras [PORTAL]'}"
+        f"{'Fonte':<18} | {'Lidos':<5} | {'Tema':<4} | {'Idiom':<5} | {'Duplic':<6} | "
+        f"{'Curtos':<6} | {'Salvos':<6} | {'Mascaras'}"
     )
-    print("-" * 84)
+    print("-" * 88)
     for id_fonte in sorted(estatisticas.keys()):
         e = estatisticas[id_fonte]
         print(
-            f"{id_fonte:<18} | {e['lidos']:<5} | {e['fora_tema']:<5} | "
+            f"{id_fonte:<18} | {e['lidos']:<5} | {e['tema']:<4} | {e['idioma']:<5} | "
             f"{e['duplicados']:<6} | {e['curtos']:<6} | {e['salvos']:<6} | "
             f"{e['mascaras_portal']}"
         )
@@ -262,7 +341,7 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Limpa, mascara identidade de portais e deduplica noticias brutas."
+        description="Limpa, filtra idioma, mascara identidade de portais e deduplica noticias brutas."
     )
     parser.add_argument(
         "--inspecionar",
