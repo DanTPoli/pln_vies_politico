@@ -10,12 +10,12 @@ fontes:
   - id: brasil_de_fato
     nome: "Brasil de Fato"
     urls_feed:
-      - "https://www.brasildefato.com.br/rss2.xml"
+      - "https://www.brasildefato.com.br/feed/"
     grupo_divisao: treino
     espectro: esquerda
     direcao_padrao: -0.85
     intensidade_padrao: 0.70
-    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/editorial/"]
+    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/colunista/", "/editorial/"]
     termos_mascarados: ["Brasil de Fato", "BdF"]
 
   - id: carta_capital
@@ -75,16 +75,16 @@ fontes:
     termos_mascarados: ["CNN Brasil", "CNN"]
 
   # --- DIREITA ---
-  - id: brasil_de_fato
-    nome: "Brasil de Fato"
+  - id: revista_oeste
+    nome: "Revista Oeste"
     urls_feed:
-      - "https://www.brasildefato.com.br/feed/"
+      - "https://revistaoeste.com/feed/"
     grupo_divisao: treino
-    espectro: esquerda
-    direcao_padrao: -0.85
-    intensidade_padrao: 0.70
-    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/colunista/", "/editorial/"]
-    termos_mascarados: ["Brasil de Fato", "BdF"]
+    espectro: direita
+    direcao_padrao: 0.70
+    intensidade_padrao: 0.65
+    padroes_url_opiniao: ["/opiniao/", "/colunistas/", "/revista/"]
+    termos_mascarados: ["Revista Oeste", "Oeste"]
 
   - id: o_antagonista
     nome: "O Antagonista"
