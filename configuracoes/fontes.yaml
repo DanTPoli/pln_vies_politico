@@ -75,16 +75,16 @@ fontes:
     termos_mascarados: ["CNN Brasil", "CNN"]
 
   # --- DIREITA ---
-  - id: revista_oeste
-    nome: "Revista Oeste"
+  - id: brasil_de_fato
+    nome: "Brasil de Fato"
     urls_feed:
-      - "https://revistaoeste.com/feed/"
+      - "https://www.brasildefato.com.br/feed/"
     grupo_divisao: treino
-    espectro: direita
-    direcao_padrao: 0.70
-    intensidade_padrao: 0.65
-    padroes_url_opiniao: ["/opiniao/", "/colunistas/", "/revista/"]
-    termos_mascarados: ["Revista Oeste", "Oeste"]
+    espectro: esquerda
+    direcao_padrao: -0.85
+    intensidade_padrao: 0.70
+    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/colunista/", "/editorial/"]
+    termos_mascarados: ["Brasil de Fato", "BdF"]
 
   - id: o_antagonista
     nome: "O Antagonista"
