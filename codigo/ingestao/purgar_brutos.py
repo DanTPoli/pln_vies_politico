@@ -1,0 +1,98 @@
+import json
+from pathlib import Path
+import shutil
+from urllib.parse import urlparse
+
+from codigo.ingestao.coletar_noticias import (
+    CAMINHO_FONTES,
+    CAMINHO_TREINO,
+    artigo_dentro_da_janela,
+    calcular_data_corte,
+    carregar_yaml,
+    contem_frase_descarte,
+    normalizar_url,
+)
+from codigo.preprocessamento.limpar_noticias import detectar_idioma_texto
+
+
+def purgar_brutos() -> None:
+    cfg_fontes = carregar_yaml(CAMINHO_FONTES)
+    cfg_treino = carregar_yaml(CAMINHO_TREINO)
+
+    dir_brutos = Path(cfg_treino["dados"]["diretorio_brutos"])
+    dir_backup = dir_brutos / "backup_anterior"
+    dir_backup.mkdir(parents=True, exist_ok=True)
+
+    cfg_coleta = cfg_fontes["coleta"]
+    meta = int(cfg_coleta["maximo_artigos_por_fonte"])
+    janela_dias = int(cfg_coleta.get("janela_maxima_dias", 365))
+    data_corte = calcular_data_corte(janela_dias)
+    segmentos_excluidos = [s.lower() for s in cfg_coleta.get("segmentos_url_excluidos", [])]
+    frases_descarte = [f.lower() for f in cfg_coleta.get("frases_descarte_artigo", [])]
+
+    print(f"Data de corte (hoje - {janela_dias} dias): {data_corte.strftime('%Y-%m-%d')}")
+    print(f"Backup de seguranca salvo em: {dir_backup}\n")
+    print(
+        f"{'Fonte':<16} | {'Antes':<5} | {'Antigo':<6} | {'Idiom':<5} | "
+        f"{'Tema/R':<6} | {'Duplic':<6} | {'Mantid':<6} | {'Faltam'}"
+    )
+    print("-" * 82)
+
+    for caminho_jsonl in sorted(dir_brutos.glob("*.jsonl")):
+        id_fonte = caminho_jsonl.stem
+        shutil.copy2(caminho_jsonl, dir_backup / caminho_jsonl.name)
+
+        mantidos = []
+        urls_vistas = set()
+        cont = {"antes": 0, "antigo": 0, "idioma": 0, "tema_ruido": 0, "duplic": 0}
+
+        with caminho_jsonl.open("r", encoding="utf-8") as arquivo:
+            for linha in arquivo:
+                linha = linha.strip()
+                if not linha:
+                    continue
+                cont["antes"] += 1
+                reg = json.loads(linha)
+
+                url_norm = normalizar_url(reg.get("url", ""))
+                if url_norm in urls_vistas:
+                    cont["duplic"] += 1
+                    continue
+
+                caminho_url = urlparse(url_norm).path.lower()
+                texto = reg.get("texto_bruto", "")
+
+                if segmentos_excluidos and any(seg in caminho_url for seg in segmentos_excluidos):
+                    cont["tema_ruido"] += 1
+                    continue
+
+                if contem_frase_descarte(texto, frases_descarte):
+                    cont["tema_ruido"] += 1
+                    continue
+
+                if not artigo_dentro_da_janela(reg.get("data_publicacao", ""), data_corte):
+                    cont["antigo"] += 1
+                    continue
+
+                if detectar_idioma_texto(texto) != "pt":
+                    cont["idioma"] += 1
+                    continue
+
+                reg["url"] = url_norm
+                urls_vistas.add(url_norm)
+                mantidos.append(reg)
+
+        with caminho_jsonl.open("w", encoding="utf-8") as arquivo:
+            for reg in mantidos:
+                arquivo.write(json.dumps(reg, ensure_ascii=False) + "\n")
+
+        faltam = max(0, meta - len(mantidos))
+        print(
+            f"{id_fonte:<16} | {cont['antes']:<5} | {cont['antigo']:<6} | "
+            f"{cont['idioma']:<5} | {cont['tema_ruido']:<6} | {cont['duplic']:<6} | "
+            f"{len(mantidos):<6} | {faltam}"
+        )
+
+
+if __name__ == "__main__":
+    purgar_brutos()

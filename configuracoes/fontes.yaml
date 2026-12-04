@@ -3,10 +3,18 @@ coleta:
   atraso_requisicao_segundos: 2.0
   tempo_limite_segundos: 15
   maximo_artigos_por_fonte: 400
-  bonus_intensidade_opiniao: 0.20 # Soma na intensidade se a URL for de opiniao/coluna (teto 1.0)
-  paralelismo_fontes: 9 # 1 thread por portal mantendo o atraso individual de 2s
+  janela_maxima_dias: 365 # Regra dinamica: hoje - 365 dias
+  bonus_intensidade_opiniao: 0.20
+  paralelismo_fontes: 9
   max_sub_sitemaps: 30
-  max_falhas_seguidas: 40
+  max_paginas_listagem: 25
+  max_falhas_seguidas: 60
+  frases_descarte_artigo:
+    - "supervisionado por um jornalista do toquetec"
+    - "supervisão de um profissional do cartalab"
+    - "ficha de usos e conveniência"
+    - "produto recomendado"
+    - "modo de preparo"
   segmentos_url_excluidos:
     - "/esporte/"
     - "/esportes/"
@@ -37,6 +45,17 @@ coleta:
     - "/loterias/"
     - "/mega-sena/"
     - "/previsao-do-tempo/"
+    - "/videos/"
+    - "/watch/"
+    - "/postlift/"
+    - "/bem-estar/"
+    - "/ladooa/"
+    - "/oestegeral/"
+    - "/toquetec/"
+    - "/cartalab/"
+    - "/radioagencia-nacional/"
+    - "/audio/"
+    - "/especiais/"
 
 fontes:
   # --- ESQUERDA ---
@@ -55,6 +74,14 @@ fontes:
     nome: "CartaCapital"
     urls_feed:
       - "https://www.cartacapital.com.br/feed/"
+    sitemaps_explicitos:
+      - "https://www.cartacapital.com.br/sitemap_index.xml"
+    urls_listagem_paginada:
+      - "https://www.cartacapital.com.br/politica/"
+      - "https://www.cartacapital.com.br/economia/"
+      - "https://www.cartacapital.com.br/sociedade/"
+      - "https://www.cartacapital.com.br/mundo/"
+    formato_paginacao: "{url}page/{pagina}/"
     grupo_divisao: treino
     espectro: esquerda
     direcao_padrao: -0.75
@@ -78,6 +105,17 @@ fontes:
     nome: "Agência Brasil"
     urls_feed:
       - "https://agenciabrasil.ebc.com.br/rss.xml"
+    usar_sitemap: false
+    urls_listagem_paginada:
+      - "https://agenciabrasil.ebc.com.br/politica"
+      - "https://agenciabrasil.ebc.com.br/economia"
+      - "https://agenciabrasil.ebc.com.br/justica"
+      - "https://agenciabrasil.ebc.com.br/direitos-humanos"
+      - "https://agenciabrasil.ebc.com.br/internacional"
+      - "https://agenciabrasil.ebc.com.br/geral"
+      - "https://agenciabrasil.ebc.com.br/ultimas"
+    formato_paginacao: "{url}?page={pagina}"
+    deslocamento_paginacao: -1
     grupo_divisao: treino
     espectro: centro_factual
     direcao_padrao: 0.00
@@ -90,12 +128,19 @@ fontes:
     nome: "BBC News Brasil"
     urls_feed:
       - "https://feeds.bbci.co.uk/portuguese/rss.xml"
+    sitemaps_explicitos:
+      - "https://www.bbc.com/portuguese/sitemap.xml"
+    urls_listagem_paginada:
+      - "https://www.bbc.com/portuguese/topics/cz74k717pw5t"
+      - "https://www.bbc.com/portuguese/topics/cmdm4ynm24kt"
+      - "https://www.bbc.com/portuguese/topics/cvjp2jr0k9rt"
+    formato_paginacao: "{url}?page={pagina}"
     grupo_divisao: treino
     espectro: centro_factual
     direcao_padrao: 0.00
     intensidade_padrao: 0.20
     padroes_url_opiniao: ["/opiniao/"]
-    padroes_url_obrigatorios: ["/portuguese/"]
+    padroes_url_obrigatorios: ["/portuguese/articles/"]
     termos_mascarados: ["BBC News Brasil", "BBC Brasil", "BBC"]
 
   - id: cnn_brasil
@@ -125,12 +170,20 @@ fontes:
     nome: "O Antagonista"
     urls_feed:
       - "https://oantagonista.com.br/feed/"
+    sitemaps_explicitos:
+      - "https://oantagonista.com.br/sitemap-news.xml"
+      - "https://oantagonista.com.br/sitemap.xml"
+    urls_listagem_paginada:
+      - "https://oantagonista.com.br/brasil/"
+      - "https://oantagonista.com.br/economia/"
+      - "https://oantagonista.com.br/mundo/"
+    formato_paginacao: "{url}page/{pagina}/"
     grupo_divisao: treino
     espectro: direita
     direcao_padrao: 0.65
     intensidade_padrao: 0.65
     padroes_url_opiniao: ["/opiniao/", "/colunas/", "/editorial/"]
-    termos_mascarados: ["O Antagonista", "Antagonista"]
+    termos_mascarados: ["O Antagonista", "Antagonista", "Crusoé", "Crusoe"]
 
   - id: pleno_news
     nome: "Pleno.News"

@@ -1,18 +1,22 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import gzip
 import json
 from pathlib import Path
+import re
 import time
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 import xml.etree.ElementTree as ET
 
+from bs4 import BeautifulSoup
 import feedparser
 import requests
 from tqdm import tqdm
 import trafilatura
 import yaml
+
+from codigo.preprocessamento.limpar_noticias import detectar_idioma_texto
 
 
 CAMINHO_FONTES = Path("configuracoes/fontes.yaml")
@@ -33,6 +37,7 @@ SITEMAPS_IGNORADOS = (
     "category", "categoria", "tag", "author", "autor", "page-sitemap",
     "image", "video", "podcast", "product", "web-story", "attachment",
     "esporte", "sport", "entretenimento", "famosos", "receita", "horoscopo",
+    "sitemap-root", "postlift",
 )
 
 
@@ -43,6 +48,38 @@ def carregar_yaml(caminho: Path) -> dict:
 
 def dominio_limpo(url: str) -> str:
     return urlparse(url).netloc.lower().removeprefix("www.")
+
+
+def normalizar_url(url: str) -> str:
+    if not url:
+        return ""
+    analisada = urlparse(url.strip())
+    if not analisada.scheme or not analisada.netloc:
+        return url.strip()
+    caminho = analisada.path.rstrip("/") or "/"
+    return f"{analisada.scheme}://{analisada.netloc}{caminho}"
+
+
+def calcular_data_corte(janela_dias: int) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(days=janela_dias)
+
+
+def artigo_dentro_da_janela(data_str: str, data_corte: datetime) -> bool:
+    if not data_str:
+        return False
+    trecho = data_str.strip()[:10]
+    try:
+        dt = datetime.strptime(trecho, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        return dt >= data_corte
+    except ValueError:
+        return False
+
+
+def contem_frase_descarte(texto: str, frases_descarte: list[str]) -> bool:
+    if not frases_descarte:
+        return False
+    texto_min = texto.lower()
+    return any(frase in texto_min for frase in frases_descarte)
 
 
 def url_parece_artigo(
@@ -84,8 +121,8 @@ def carregar_urls_existentes(caminho_jsonl: Path) -> set[str]:
                 continue
             try:
                 registro = json.loads(linha)
-                if "url" in registro:
-                    urls.add(registro["url"])
+                if registro.get("url"):
+                    urls.add(normalizar_url(registro["url"]))
             except json.JSONDecodeError:
                 continue
     return urls
@@ -107,7 +144,7 @@ def buscar_urls_rss(
                 continue
             feed = feedparser.parse(resp.content)
             for entrada in feed.entries:
-                link = (entrada.get("link") or "").strip()
+                link = normalizar_url(entrada.get("link") or "")
                 if link and link not in vistas:
                     vistas.add(link)
                     urls.append(link)
@@ -121,18 +158,28 @@ def baixar_xml(
     cabecalhos: dict,
     tempo_limite: int,
     sessao: requests.Session | None = None,
+    tentativas: int = 2,
 ) -> ET.Element | None:
     cliente = sessao or requests
-    try:
-        resp = cliente.get(url, headers=cabecalhos, timeout=(10, tempo_limite))
-        if resp.status_code != 200 or not resp.content:
+    timeout_leitura = max(tempo_limite, 25)
+    for tentativa in range(tentativas):
+        try:
+            resp = cliente.get(url, headers=cabecalhos, timeout=(10, timeout_leitura))
+            if resp.status_code != 200 or not resp.content:
+                if tentativa + 1 < tentativas:
+                    time.sleep(1.0)
+                    continue
+                return None
+            conteudo = resp.content
+            if url.endswith(".gz") or conteudo[:2] == b"\x1f\x8b":
+                conteudo = gzip.decompress(conteudo)
+            return ET.fromstring(conteudo)
+        except (requests.RequestException, ET.ParseError, OSError):
+            if tentativa + 1 < tentativas:
+                time.sleep(1.0)
+                continue
             return None
-        conteudo = resp.content
-        if url.endswith(".gz") or conteudo[:2] == b"\x1f\x8b":
-            conteudo = gzip.decompress(conteudo)
-        return ET.fromstring(conteudo)
-    except (requests.RequestException, ET.ParseError, OSError):
-        return None
+    return None
 
 
 def extrair_filhos_sitemap(raiz: ET.Element, nome_tag: str) -> list[tuple[str, str]]:
@@ -151,11 +198,15 @@ def extrair_filhos_sitemap(raiz: ET.Element, nome_tag: str) -> list[tuple[str, s
     return itens
 
 
+def chave_numerica_url(url: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", url))
+
+
 def prioridade_sitemap(
     url_sm: str,
     lastmod: str,
     termos_chave: list[str],
-) -> tuple[int, int, str]:
+) -> tuple[int, int, str, tuple[int, ...]]:
     url_min = url_sm.lower()
     bate_termo = 1 if any(t in url_min for t in termos_chave) else 0
     eh_noticia = (
@@ -163,7 +214,7 @@ def prioridade_sitemap(
         if any(p in url_min for p in ("news", "noticia", "post", "artigo", "materia"))
         else 0
     )
-    return (bate_termo, eh_noticia, lastmod)
+    return (bate_termo, eh_noticia, lastmod, chave_numerica_url(url_min))
 
 
 def buscar_urls_sitemap(
@@ -171,6 +222,7 @@ def buscar_urls_sitemap(
     cabecalhos: dict,
     tempo_limite: int,
     limite_candidatos: int,
+    sitemaps_explicitos: list[str] | None = None,
     padroes_obrigatorios: list[str] | None = None,
     segmentos_excluidos: list[str] | None = None,
     max_sub_sitemaps: int = 30,
@@ -182,29 +234,32 @@ def buscar_urls_sitemap(
     dominio = dominio_limpo(url_referencia)
     termos_chave = [p.strip("/").lower() for p in (padroes_obrigatorios or []) if p.strip("/")]
 
-    candidatos_sitemap = []
-    try:
-        resp_robots = cliente.get(
-            f"{base}/robots.txt", headers=cabecalhos, timeout=(10, tempo_limite)
+    if sitemaps_explicitos:
+        candidatos_sitemap = list(sitemaps_explicitos)
+    else:
+        candidatos_sitemap = []
+        try:
+            resp_robots = cliente.get(
+                f"{base}/robots.txt", headers=cabecalhos, timeout=(10, tempo_limite)
+            )
+            if resp_robots.status_code == 200:
+                for linha in resp_robots.text.splitlines():
+                    if linha.lower().startswith("sitemap:"):
+                        url_sm = linha.split(":", 1)[1].strip()
+                        if url_sm and url_sm not in candidatos_sitemap:
+                            candidatos_sitemap.append(url_sm)
+        except requests.RequestException:
+            pass
+
+        for padrao in ("/news-sitemap.xml", "/sitemap_index.xml", "/sitemap.xml"):
+            url_padrao = f"{base}{padrao}"
+            if url_padrao not in candidatos_sitemap:
+                candidatos_sitemap.append(url_padrao)
+
+        candidatos_sitemap.sort(
+            key=lambda u: prioridade_sitemap(u, "", termos_chave),
+            reverse=True,
         )
-        if resp_robots.status_code == 200:
-            for linha in resp_robots.text.splitlines():
-                if linha.lower().startswith("sitemap:"):
-                    url_sm = linha.split(":", 1)[1].strip()
-                    if url_sm and url_sm not in candidatos_sitemap:
-                        candidatos_sitemap.append(url_sm)
-    except requests.RequestException:
-        pass
-
-    for padrao in ("/news-sitemap.xml", "/sitemap_index.xml", "/sitemap.xml"):
-        url_padrao = f"{base}{padrao}"
-        if url_padrao not in candidatos_sitemap:
-            candidatos_sitemap.append(url_padrao)
-
-    candidatos_sitemap.sort(
-        key=lambda u: prioridade_sitemap(u, "", termos_chave),
-        reverse=True,
-    )
 
     urls_encontradas = []
     vistas = set()
@@ -217,21 +272,20 @@ def buscar_urls_sitemap(
         if raiz is None:
             continue
 
-        # Caso 1: Sitemap direto com URLs de artigos
         entradas_url = extrair_filhos_sitemap(raiz, "url")
         if entradas_url:
             entradas_url.sort(key=lambda x: x[1], reverse=True)
             for loc, _ in entradas_url:
-                if loc not in vistas and url_parece_artigo(
-                    loc, dominio, padroes_obrigatorios, segmentos_excluidos
+                loc_norm = normalizar_url(loc)
+                if loc_norm not in vistas and url_parece_artigo(
+                    loc_norm, dominio, padroes_obrigatorios, segmentos_excluidos
                 ):
-                    vistas.add(loc)
-                    urls_encontradas.append(loc)
+                    vistas.add(loc_norm)
+                    urls_encontradas.append(loc_norm)
                     if len(urls_encontradas) >= limite_candidatos:
                         break
             continue
 
-        # Caso 2: Indice de sub-sitemaps
         sub_sitemaps = [
             item
             for item in extrair_filhos_sitemap(raiz, "sitemap")
@@ -245,19 +299,84 @@ def buscar_urls_sitemap(
         for url_sub, _ in sub_sitemaps[:max_sub_sitemaps]:
             if len(urls_encontradas) >= limite_candidatos:
                 break
+            time.sleep(0.4)
             sub_raiz = baixar_xml(url_sub, cabecalhos, tempo_limite, sessao=sessao)
             if sub_raiz is None:
                 continue
             sub_urls = extrair_filhos_sitemap(sub_raiz, "url")
             sub_urls.sort(key=lambda x: x[1], reverse=True)
             for loc, _ in sub_urls:
-                if loc not in vistas and url_parece_artigo(
-                    loc, dominio, padroes_obrigatorios, segmentos_excluidos
+                loc_norm = normalizar_url(loc)
+                if loc_norm not in vistas and url_parece_artigo(
+                    loc_norm, dominio, padroes_obrigatorios, segmentos_excluidos
                 ):
-                    vistas.add(loc)
-                    urls_encontradas.append(loc)
+                    vistas.add(loc_norm)
+                    urls_encontradas.append(loc_norm)
                     if len(urls_encontradas) >= limite_candidatos:
                         break
+
+    return urls_encontradas
+
+
+def buscar_urls_listagem_paginada(
+    urls_base: list[str],
+    formato_paginacao: str,
+    dominio: str,
+    cabecalhos: dict,
+    tempo_limite: int,
+    limite_candidatos: int,
+    padroes_obrigatorios: list[str] | None = None,
+    segmentos_excluidos: list[str] | None = None,
+    max_paginas: int = 25,
+    deslocamento_paginacao: int = 0,
+    sessao: requests.Session | None = None,
+) -> list[str]:
+    cliente = sessao or requests
+    urls_encontradas = []
+    vistas = set()
+
+    for url_base in urls_base:
+        if len(urls_encontradas) >= limite_candidatos:
+            break
+
+        for pagina in range(1, max_paginas + 1):
+            if len(urls_encontradas) >= limite_candidatos:
+                break
+
+            if pagina == 1:
+                url_pagina = url_base
+            else:
+                num_pagina = pagina + deslocamento_paginacao
+                url_fmt = (
+                    url_base
+                    if url_base.endswith("/") or "?" in formato_paginacao
+                    else f"{url_base}/"
+                )
+                url_pagina = formato_paginacao.format(url=url_fmt, pagina=num_pagina)
+
+            try:
+                time.sleep(0.6)
+                resp = cliente.get(url_pagina, headers=cabecalhos, timeout=(10, tempo_limite))
+                if resp.status_code != 200:
+                    break
+
+                sopa = BeautifulSoup(resp.text, "html.parser")
+                novos_na_pagina = 0
+                for ancora in sopa.find_all("a", href=True):
+                    link_abs = normalizar_url(urljoin(url_pagina, ancora["href"]))
+                    if link_abs not in vistas and url_parece_artigo(
+                        link_abs, dominio, padroes_obrigatorios, segmentos_excluidos
+                    ):
+                        vistas.add(link_abs)
+                        urls_encontradas.append(link_abs)
+                        novos_na_pagina += 1
+                        if len(urls_encontradas) >= limite_candidatos:
+                            break
+
+                if novos_na_pagina == 0:
+                    break
+            except requests.RequestException:
+                break
 
     return urls_encontradas
 
@@ -307,16 +426,28 @@ def coletar_fonte(
     meta_artigos = int(cfg_coleta["maximo_artigos_por_fonte"])
     atraso = float(cfg_coleta["atraso_requisicao_segundos"])
     tempo_limite = int(cfg_coleta["tempo_limite_segundos"])
+    janela_dias = int(cfg_coleta.get("janela_maxima_dias", 365))
+    data_corte = calcular_data_corte(janela_dias)
     bonus_opiniao = float(cfg_coleta.get("bonus_intensidade_opiniao", 0.20))
     max_sub_sitemaps = int(cfg_coleta.get("max_sub_sitemaps", 30))
-    max_falhas_seguidas = int(cfg_coleta.get("max_falhas_seguidas", 40))
+    max_paginas = int(cfg_coleta.get("max_paginas_listagem", 25))
+    max_falhas_seguidas = int(cfg_coleta.get("max_falhas_seguidas", 60))
+
     segmentos_excluidos = [
         s.lower() for s in cfg_coleta.get("segmentos_url_excluidos", [])
+    ]
+    frases_descarte = [
+        f.lower() for f in cfg_coleta.get("frases_descarte_artigo", [])
     ]
     padroes_obrigatorios = [
         p.lower() for p in fonte.get("padroes_url_obrigatorios", [])
     ]
     padroes_opiniao = [p.lower() for p in fonte.get("padroes_url_opiniao", [])]
+    usar_sitemap = bool(fonte.get("usar_sitemap", True))
+    sitemaps_explicitos = fonte.get("sitemaps_explicitos", [])
+    urls_listagem = fonte.get("urls_listagem_paginada", [])
+    formato_paginacao = fonte.get("formato_paginacao", "{url}page/{pagina}/")
+    deslocamento_paginacao = int(fonte.get("deslocamento_paginacao", 0))
     cabecalhos = {"User-Agent": cfg_coleta["agente_usuario"]}
 
     if len(urls_existentes) >= meta_artigos:
@@ -325,23 +456,29 @@ def coletar_fonte(
             "total": len(urls_existentes),
             "novos_rss": 0,
             "novos_sitemap": 0,
+            "novos_paginacao": 0,
             "descartados": 0,
             "amostras_descarte": [],
         }
 
     faltantes = meta_artigos - len(urls_existentes)
+    limite_candidatos = max(faltantes * 4, 300)
 
     with requests.Session() as sessao:
-        # 1. Descobre URLs via RSS (ja aplicando o filtro tematico)
         fila: list[tuple[str, str]] = []
         vistas = set(urls_existentes)
 
+        # 1. Descobre URLs via RSS
         urls_rss = buscar_urls_rss(
             fonte["urls_feed"], cabecalhos, tempo_limite, sessao=sessao
         )
-        dominio_ref = (
-            dominio_limpo(urls_rss[0]) if urls_rss else dominio_limpo(fonte["urls_feed"][0])
+        url_referencia = (
+            urls_rss[0]
+            if urls_rss
+            else (urls_listagem[0] if urls_listagem else fonte["urls_feed"][0])
         )
+        dominio_ref = dominio_limpo(url_referencia)
+
         for url in urls_rss:
             if url not in vistas and url_parece_artigo(
                 url, dominio_ref, padroes_obrigatorios, segmentos_excluidos
@@ -349,15 +486,14 @@ def coletar_fonte(
                 vistas.add(url)
                 fila.append((url, "rss"))
 
-        # 2. Complementa via Sitemap XML
-        if len(fila) < int(faltantes * 1.5):
-            limite_sitemap = max(faltantes * 4, 200)
-            url_referencia = urls_rss[0] if urls_rss else fonte["urls_feed"][0]
+        # 2. Complementa via Sitemap XML (quando habilitado para a fonte)
+        if usar_sitemap and len(fila) < int(faltantes * 2.0):
             urls_sm = buscar_urls_sitemap(
                 url_referencia=url_referencia,
                 cabecalhos=cabecalhos,
                 tempo_limite=tempo_limite,
-                limite_candidatos=limite_sitemap,
+                limite_candidatos=limite_candidatos,
+                sitemaps_explicitos=sitemaps_explicitos,
                 padroes_obrigatorios=padroes_obrigatorios,
                 segmentos_excluidos=segmentos_excluidos,
                 max_sub_sitemaps=max_sub_sitemaps,
@@ -368,8 +504,29 @@ def coletar_fonte(
                     vistas.add(url)
                     fila.append((url, "sitemap"))
 
+        # 3. Complementa via paginacao de editorias
+        if len(fila) < int(faltantes * 2.0) and urls_listagem:
+            urls_pag = buscar_urls_listagem_paginada(
+                urls_base=urls_listagem,
+                formato_paginacao=formato_paginacao,
+                dominio=dominio_ref,
+                cabecalhos=cabecalhos,
+                tempo_limite=tempo_limite,
+                limite_candidatos=max(limite_candidatos - len(fila), faltantes * 2),
+                padroes_obrigatorios=padroes_obrigatorios,
+                segmentos_excluidos=segmentos_excluidos,
+                max_paginas=max_paginas,
+                deslocamento_paginacao=deslocamento_paginacao,
+                sessao=sessao,
+            )
+            for url in urls_pag:
+                if url not in vistas:
+                    vistas.add(url)
+                    fila.append((url, "paginacao"))
+
         novos_rss = 0
         novos_sitemap = 0
+        novos_paginacao = 0
         descartados = 0
         testadas = 0
         falhas_seguidas = 0
@@ -386,7 +543,7 @@ def coletar_fonte(
 
         with caminho_saida.open("a", encoding="utf-8") as arquivo:
             for url, origem in fila:
-                if (novos_rss + novos_sitemap) >= faltantes:
+                if (novos_rss + novos_sitemap + novos_paginacao) >= faltantes:
                     break
 
                 if falhas_seguidas >= max_falhas_seguidas:
@@ -408,6 +565,15 @@ def coletar_fonte(
                     barra.set_postfix(test=testadas, desc=descartados, ultimo=motivo)
                     continue
 
+                data_pub = (dados.get("date") or "").strip()
+                if not artigo_dentro_da_janela(data_pub, data_corte):
+                    descartados += 1
+                    falhas_seguidas += 1
+                    motivo_data = f"antigo({data_pub or 'sem_data'})"
+                    amostras_descarte.append(f"{motivo_data} | {url}")
+                    barra.set_postfix(test=testadas, desc=descartados, ultimo="antigo")
+                    continue
+
                 texto = dados["text"].strip()
                 qtd_palavras = len(texto.split())
                 if qtd_palavras < minimo_palavras:
@@ -416,6 +582,22 @@ def coletar_fonte(
                     motivo_curto = f"curto({qtd_palavras}p)"
                     amostras_descarte.append(f"{motivo_curto} | {url}")
                     barra.set_postfix(test=testadas, desc=descartados, ultimo=motivo_curto)
+                    continue
+
+                idioma = detectar_idioma_texto(texto)
+                if idioma != "pt":
+                    descartados += 1
+                    falhas_seguidas += 1
+                    motivo_idioma = f"idioma({idioma})"
+                    amostras_descarte.append(f"{motivo_idioma} | {url}")
+                    barra.set_postfix(test=testadas, desc=descartados, ultimo=motivo_idioma)
+                    continue
+
+                if contem_frase_descarte(texto, frases_descarte):
+                    descartados += 1
+                    falhas_seguidas += 1
+                    amostras_descarte.append(f"review/ruido | {url}")
+                    barra.set_postfix(test=testadas, desc=descartados, ultimo="ruido")
                     continue
 
                 falhas_seguidas = 0
@@ -433,7 +615,7 @@ def coletar_fonte(
                     "origem_descoberta": origem,
                     "titulo": (dados.get("title") or "").strip(),
                     "autor": (dados.get("author") or "").strip(),
-                    "data_publicacao": (dados.get("date") or "").strip(),
+                    "data_publicacao": data_pub,
                     "data_coleta": datetime.now(timezone.utc).isoformat(),
                     "texto_bruto": texto,
                     "qtd_palavras": qtd_palavras,
@@ -447,20 +629,24 @@ def coletar_fonte(
 
                 if origem == "rss":
                     novos_rss += 1
-                else:
+                elif origem == "sitemap":
                     novos_sitemap += 1
+                else:
+                    novos_paginacao += 1
                 barra.update(1)
                 barra.set_postfix(test=testadas, desc=descartados, ultimo="ok")
 
         barra.close()
 
+    novos_total = novos_rss + novos_sitemap + novos_paginacao
     return {
         "fonte": id_fonte,
-        "total": len(urls_existentes) + novos_rss + novos_sitemap,
+        "total": len(urls_existentes) + novos_total,
         "novos_rss": novos_rss,
         "novos_sitemap": novos_sitemap,
+        "novos_paginacao": novos_paginacao,
         "descartados": descartados,
-        "amostras_descarte": amostras_descarte[-3:] if (novos_rss + novos_sitemap) < faltantes else [],
+        "amostras_descarte": amostras_descarte[-3:] if novos_total < faltantes else [],
     }
 
 
@@ -483,25 +669,46 @@ def executar_coleta(id_fonte_alvo: str | None = None, sequencial: bool = False) 
     usar_paralelo = (not sequencial) and (len(fontes) > 1) and (paralelismo > 1)
 
     if usar_paralelo:
-        print(
-            f"Iniciando coleta paralela de {len(fontes)} fontes "
-            f"(ate {min(paralelismo, len(fontes))} fluxos simultaneos)...\n"
-        )
-        with ThreadPoolExecutor(max_workers=min(paralelismo, len(fontes))) as executor:
-            futuros = {
-                executor.submit(
-                    coletar_fonte,
-                    fonte,
-                    cfg_fontes["coleta"],
-                    minimo_palavras,
-                    diretorio_brutos,
-                    indice,
-                ): fonte["id"]
-                for indice, fonte in enumerate(fontes)
+        meta = int(cfg_fontes["coleta"]["maximo_artigos_por_fonte"])
+        pendentes = [
+            f
+            for f in fontes
+            if len(carregar_urls_existentes(diretorio_brutos / f"{f['id']}.jsonl")) < meta
+        ]
+        ja_completas = [f for f in fontes if f not in pendentes]
+        for f in ja_completas:
+            qtd = len(carregar_urls_existentes(diretorio_brutos / f"{f['id']}.jsonl"))
+            resultados_por_id[f["id"]] = {
+                "fonte": f["id"],
+                "total": qtd,
+                "novos_rss": 0,
+                "novos_sitemap": 0,
+                "novos_paginacao": 0,
+                "descartados": 0,
+                "amostras_descarte": [],
             }
-            for futuro in as_completed(futuros):
-                id_f = futuros[futuro]
-                resultados_por_id[id_f] = futuro.result()
+
+        if pendentes:
+            print(
+                f"Coletando em paralelo {len(pendentes)} fonte(s) pendente(s) "
+                f"(janela: ultimos {cfg_fontes['coleta'].get('janela_maxima_dias', 365)} dias)...\n"
+            )
+            with ThreadPoolExecutor(max_workers=min(paralelismo, len(pendentes))) as executor:
+                futuros = {
+                    executor.submit(
+                        coletar_fonte,
+                        fonte,
+                        cfg_fontes["coleta"],
+                        minimo_palavras,
+                        diretorio_brutos,
+                        indice,
+                    ): fonte["id"]
+                    for indice, fonte in enumerate(pendentes)
+                }
+                for futuro in as_completed(futuros):
+                    id_f = futuros[futuro]
+                    resultados_por_id[id_f] = futuro.result()
+            print("\n" * (len(pendentes) + 1))
     else:
         for fonte in fontes:
             res = coletar_fonte(
@@ -513,14 +720,18 @@ def executar_coleta(id_fonte_alvo: str | None = None, sequencial: bool = False) 
             )
             resultados_por_id[fonte["id"]] = res
 
-    print("\nResumo da coleta (dados/01_brutos):")
-    print(f"{'Fonte':<18} | {'Total':<5} | {'RSS':<4} | {'Sitemap':<7} | {'Descartados'}")
-    print("-" * 60)
+    print("Resumo da coleta (dados/01_brutos):")
+    print(
+        f"{'Fonte':<18} | {'Total':<5} | {'RSS':<4} | {'Sitemap':<7} | "
+        f"{'Pagin.':<6} | {'Descartados'}"
+    )
+    print("-" * 70)
     for fonte in fontes:
         item = resultados_por_id[fonte["id"]]
         print(
             f"{item['fonte']:<18} | {item['total']:<5} | "
-            f"{item['novos_rss']:<4} | {item['novos_sitemap']:<7} | {item['descartados']}"
+            f"{item['novos_rss']:<4} | {item['novos_sitemap']:<7} | "
+            f"{item['novos_paginacao']:<6} | {item['descartados']}"
         )
 
     for fonte in fontes:
@@ -532,7 +743,9 @@ def executar_coleta(id_fonte_alvo: str | None = None, sequencial: bool = False) 
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Coletor hibrido paralelo (RSS + Sitemap).")
+    parser = argparse.ArgumentParser(
+        description="Coletor hibrido paralelo com filtro temporal e de idioma."
+    )
     parser.add_argument(
         "--fonte",
         type=str,

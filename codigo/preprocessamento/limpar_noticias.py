@@ -78,10 +78,26 @@ PADROES_LINHA_RUIDO = [
     r"^faixas baseadas nas m[eé]dias climatol[oó]gicas\b.*$",
     r"^o quadro abaixo mostra como o clima se comporta\b.*$",
     r"^(o que saber antes de ir|passeios para a fam[ií]lia inteira)\s*$",
+    # Residuais identificados na segunda auditoria
+    r"^usamos intelig[eê]ncia artificial para traduzir esta reportagem\b.*$",
+    r"^aten[cç][aã]o:\s*o novo aplicativo n[aã]o est[aá] dispon[ií]vel\b.*$",
+    r"^escolha a\b.*receba alertas de not[ií]cias\b.*$",
+    r"^reporting from\s*,.*$",
+    r"^(sobre a empresa|margem ebitda|outras a[cç][oõ]es da empresa)\s*$",
+    r"^nenhum dividendo nem jcp nos [úu]ltimos\b.*$",
+    r"^se voc[eê] tem algum posicionamento a acrescentar nesta mat[eé]ria\b.*$",
+    r"^receba as not[ií]cias do\b.*telegram\b.*$",
+    r"^assim como os demais programas da r[aá]dio\b.*$",
+    r"^s[aã]o dezenas de r[aá]dios que fazem parte desta corrente.*$",
+    r"^a sintonia da r[aá]dio\b.*$",
+    r"^publicado na edi[cç][aã]o n[°º]\s*\d+\b.*$",
+    r"^a opini[aã]o de colunistas e articulistas n[aã]o representa\b.*$",
+    r"^este conte[úu]do foi criado com aux[ií]lio de intelig[eê]ncia artificial\b.*$",
+    r"^conte[úu]do produzido com aux[ií]lio de ia\b.*$",
 ]
 REGEX_LINHAS_RUIDO = [re.compile(p, re.IGNORECASE) for p in PADROES_LINHA_RUIDO]
 
-REGEX_PREFIXO_MARCADOR = re.compile(r"^[\s\-*•–—>📲📢🔔👉]+")
+REGEX_PREFIXO_MARCADOR = re.compile(r"^[\s\-*•–—>📲📢🔔👉❗✅]+")
 REGEX_URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 REGEX_EMAIL = re.compile(r"\b[\w\.-]+@[\w\.-]+\.\w+\b", re.IGNORECASE)
 REGEX_ESPACOS = re.compile(r"[ \t]+")
