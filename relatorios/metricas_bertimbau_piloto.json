@@ -1,0 +1,113 @@
+{
+  "modelo": "bertimbau_duas_saidas_piloto",
+  "modelo_base": "neuralmind/bert-base-portuguese-cased",
+  "pico_vram_mb": 3551.2,
+  "historico_epocas": [
+    {
+      "epoca": 1,
+      "perda_treino": 0.176,
+      "perda_validacao": 0.157,
+      "val_direcao": {
+        "mae": 0.4463,
+        "rmse": 0.5493,
+        "correlacao_pearson": 0.5178
+      },
+      "val_intensidade": {
+        "mae": 0.1921,
+        "rmse": 0.2231,
+        "correlacao_pearson": 0.4697
+      }
+    },
+    {
+      "epoca": 2,
+      "perda_treino": 0.1171,
+      "perda_validacao": 0.1293,
+      "val_direcao": {
+        "mae": 0.3953,
+        "rmse": 0.5006,
+        "correlacao_pearson": 0.5716
+      },
+      "val_intensidade": {
+        "mae": 0.1948,
+        "rmse": 0.2158,
+        "correlacao_pearson": 0.5424
+      }
+    },
+    {
+      "epoca": 3,
+      "perda_treino": 0.0904,
+      "perda_validacao": 0.1192,
+      "val_direcao": {
+        "mae": 0.3741,
+        "rmse": 0.4863,
+        "correlacao_pearson": 0.6112
+      },
+      "val_intensidade": {
+        "mae": 0.1939,
+        "rmse": 0.2111,
+        "correlacao_pearson": 0.5844
+      }
+    },
+    {
+      "epoca": 4,
+      "perda_treino": 0.076,
+      "perda_validacao": 0.1143,
+      "val_direcao": {
+        "mae": 0.3583,
+        "rmse": 0.4773,
+        "correlacao_pearson": 0.6319
+      },
+      "val_intensidade": {
+        "mae": 0.1887,
+        "rmse": 0.2087,
+        "correlacao_pearson": 0.612
+      }
+    }
+  ],
+  "metricas": {
+    "validacao": {
+      "direcao": {
+        "mae": 0.3583,
+        "rmse": 0.4773,
+        "correlacao_pearson": 0.6319
+      },
+      "intensidade": {
+        "mae": 0.1887,
+        "rmse": 0.2087,
+        "correlacao_pearson": 0.612
+      }
+    },
+    "teste": {
+      "direcao": {
+        "mae": 0.7737,
+        "rmse": 0.8789,
+        "correlacao_pearson": -0.535
+      },
+      "intensidade": {
+        "mae": 0.2815,
+        "rmse": 0.2886,
+        "correlacao_pearson": 0.32
+      }
+    }
+  },
+  "teste_por_fonte": {
+    "brasil_247": {
+      "direcao_real_media": -0.85,
+      "direcao_prevista_media": 0.115,
+      "intensidade_real_media": 0.76,
+      "intensidade_prevista_media": 0.494
+    },
+    "cnn_brasil": {
+      "direcao_real_media": 0.0,
+      "direcao_prevista_media": -0.186,
+      "intensidade_real_media": 0.25,
+      "intensidade_prevista_media": 0.493
+    },
+    "pleno_news": {
+      "direcao_real_media": 0.8,
+      "direcao_prevista_media": -0.278,
+      "intensidade_real_media": 0.85,
+      "intensidade_prevista_media": 0.515
+    }
+  }
+}
