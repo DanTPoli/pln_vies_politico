@@ -2,8 +2,41 @@ coleta:
   agente_usuario: "PesquisaAcademicaPLN/0.1 (uso educacional local)"
   atraso_requisicao_segundos: 2.0
   tempo_limite_segundos: 15
-  maximo_artigos_por_fonte: 40 # Lote piloto inicial por portal
+  maximo_artigos_por_fonte: 400
   bonus_intensidade_opiniao: 0.20 # Soma na intensidade se a URL for de opiniao/coluna (teto 1.0)
+  paralelismo_fontes: 9 # 1 thread por portal mantendo o atraso individual de 2s
+  max_sub_sitemaps: 30
+  max_falhas_seguidas: 40
+  segmentos_url_excluidos:
+    - "/esporte/"
+    - "/esportes/"
+    - "/futebol/"
+    - "/entretenimento/"
+    - "/famosos/"
+    - "/celebridades/"
+    - "/bbb/"
+    - "/novelas/"
+    - "/cinema/"
+    - "/musica/"
+    - "/tv/"
+    - "/gastronomia/"
+    - "/receitas/"
+    - "/horoscopo/"
+    - "/astrologia/"
+    - "/viagem/"
+    - "/turismo/"
+    - "/moda/"
+    - "/beleza/"
+    - "/estilo/"
+    - "/lifestyle/"
+    - "/games/"
+    - "/jogos/"
+    - "/carros/"
+    - "/automoveis/"
+    - "/pets/"
+    - "/loterias/"
+    - "/mega-sena/"
+    - "/previsao-do-tempo/"
 
 fontes:
   # --- ESQUERDA ---
@@ -16,7 +49,7 @@ fontes:
     direcao_padrao: -0.85
     intensidade_padrao: 0.70
     padroes_url_opiniao: ["/opiniao/", "/colunas/", "/colunista/", "/editorial/"]
-    termos_mascarados: ["Brasil de Fato", "BdF"]
+    termos_mascarados: ["Brasil de Fato", "BdF", "O Antagonista", "Antagonista", "Crusoé", "Crusoe"]
 
   - id: carta_capital
     nome: "CartaCapital"
