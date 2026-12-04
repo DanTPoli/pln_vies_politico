@@ -1,0 +1,33 @@
+projeto:
+  nome: pln_vies_politico
+  semente_aleatoria: 42
+
+modelo:
+  modelo_base: neuralmind/bert-base-portuguese-cased
+  comprimento_maximo_tokens: 512
+  taxa_dropout: 0.2
+  saidas:
+    - nome: direcao
+      valor_minimo: -1.0
+      valor_maximo: 1.0
+    - nome: intensidade
+      valor_minimo: 0.0
+      valor_maximo: 1.0
+
+treinamento:
+  # Lote efetivo = 8 * 2 = 16 sem estourar os 6 GB de VRAM
+  tamanho_lote: 8
+  passos_acumulacao_gradiente: 2
+  precisao_mista_fp16: true
+  epocas: 4
+  taxa_aprendizado: 2.0e-5
+  decaimento_peso: 0.01
+  proporcao_aquecimento: 0.1
+  funcao_perda: huber # Mais resistente a ruidos nos rotulos herdados do portal
+
+dados:
+  minimo_palavras: 80
+  diretorio_brutos: dados/01_brutos
+  diretorio_intermediarios: dados/02_intermediarios
+  diretorio_processados: dados/03_processados
+  diretorio_avaliacao_manual: dados/04_avaliacao_manual

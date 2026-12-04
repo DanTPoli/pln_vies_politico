@@ -1,0 +1,109 @@
+coleta:
+  agente_usuario: "PesquisaAcademicaPLN/0.1 (uso educacional local)"
+  atraso_requisicao_segundos: 2.0
+  tempo_limite_segundos: 15
+  maximo_artigos_por_fonte: 40 # Lote piloto inicial por portal
+  bonus_intensidade_opiniao: 0.20 # Soma na intensidade se a URL for de opiniao/coluna (teto 1.0)
+
+fontes:
+  # --- ESQUERDA ---
+  - id: brasil_de_fato
+    nome: "Brasil de Fato"
+    urls_feed:
+      - "https://www.brasildefato.com.br/rss2.xml"
+    grupo_divisao: treino
+    espectro: esquerda
+    direcao_padrao: -0.85
+    intensidade_padrao: 0.70
+    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/editorial/"]
+    termos_mascarados: ["Brasil de Fato", "BdF"]
+
+  - id: carta_capital
+    nome: "CartaCapital"
+    urls_feed:
+      - "https://www.cartacapital.com.br/feed/"
+    grupo_divisao: treino
+    espectro: esquerda
+    direcao_padrao: -0.75
+    intensidade_padrao: 0.65
+    padroes_url_opiniao: ["/opiniao/", "/blogs/", "/colunistas/"]
+    termos_mascarados: ["CartaCapital", "Carta Capital"]
+
+  - id: brasil_247
+    nome: "Brasil 247"
+    urls_feed:
+      - "https://www.brasil247.com/feed"
+    grupo_divisao: teste
+    espectro: esquerda
+    direcao_padrao: -0.85
+    intensidade_padrao: 0.75
+    padroes_url_opiniao: ["/blog/", "/opiniao/", "/artigos/"]
+    termos_mascarados: ["Brasil 247", "TV 247", "247"]
+
+  # --- CENTRO / FACTUAL ---
+  - id: agencia_brasil
+    nome: "Agência Brasil"
+    urls_feed:
+      - "https://agenciabrasil.ebc.com.br/rss.xml"
+    grupo_divisao: treino
+    espectro: centro_factual
+    direcao_padrao: 0.00
+    intensidade_padrao: 0.15
+    padroes_url_opiniao: []
+    termos_mascarados: ["Agência Brasil", "Agencia Brasil", "EBC"]
+
+  - id: bbc_brasil
+    nome: "BBC News Brasil"
+    urls_feed:
+      - "https://feeds.bbci.co.uk/portuguese/rss.xml"
+    grupo_divisao: treino
+    espectro: centro_factual
+    direcao_padrao: 0.00
+    intensidade_padrao: 0.20
+    padroes_url_opiniao: ["/opiniao/"]
+    termos_mascarados: ["BBC News Brasil", "BBC Brasil", "BBC"]
+
+  - id: cnn_brasil
+    nome: "CNN Brasil"
+    urls_feed:
+      - "https://www.cnnbrasil.com.br/feed/"
+    grupo_divisao: teste
+    espectro: centro_factual
+    direcao_padrao: 0.00
+    intensidade_padrao: 0.25
+    padroes_url_opiniao: ["/blogs/", "/opiniao/", "/colunas/"]
+    termos_mascarados: ["CNN Brasil", "CNN"]
+
+  # --- DIREITA ---
+  - id: jovem_pan
+    nome: "Jovem Pan"
+    urls_feed:
+      - "https://jovempan.com.br/feed"
+    grupo_divisao: treino
+    espectro: direita
+    direcao_padrao: 0.70
+    intensidade_padrao: 0.65
+    padroes_url_opiniao: ["/opiniao-", "/comentaristas/", "/colunas/"]
+    termos_mascarados: ["Jovem Pan", "JP News", "Jovem Pan News"]
+
+  - id: o_antagonista
+    nome: "O Antagonista"
+    urls_feed:
+      - "https://oantagonista.com.br/feed/"
+    grupo_divisao: treino
+    espectro: direita
+    direcao_padrao: 0.65
+    intensidade_padrao: 0.65
+    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/editorial/"]
+    termos_mascarados: ["O Antagonista", "Antagonista"]
+
+  - id: pleno_news
+    nome: "Pleno.News"
+    urls_feed:
+      - "https://pleno.news/feed/"
+    grupo_divisao: teste
+    espectro: direita
+    direcao_padrao: 0.80
+    intensidade_padrao: 0.70
+    padroes_url_opiniao: ["/opiniao/", "/colunas/"]
+    termos_mascarados: ["Pleno.News", "Pleno News"]
