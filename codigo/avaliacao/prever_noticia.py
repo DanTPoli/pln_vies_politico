@@ -1,10 +1,13 @@
 import argparse
 import json
+import os
 from pathlib import Path
 from urllib.parse import urlparse
 
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+
 import torch
-from transformers import AutoTokenizer
+from transformers import AutoTokenizer, logging as hf_logging
 import yaml
 
 from codigo.ingestao.coletar_noticias import extrair_noticia
@@ -14,10 +17,11 @@ from codigo.preprocessamento.limpar_noticias import (
     normalizar_unicode_e_espacos,
 )
 from codigo.treinamento.modelo_duas_saidas import ModeloViesDuasSaidas
+from codigo.treinamento.treinar_bertimbau import tokenizar_inicio_fim
 
 
 CAMINHO_FONTES = Path("configuracoes/fontes.yaml")
-DIRETORIO_MODELO_PADRAO = Path("modelos/bertimbau_piloto")
+DIRETORIO_MODELO_PADRAO = Path("modelos/bertimbau_400")
 
 
 def carregar_yaml(caminho: Path) -> dict:
@@ -64,6 +68,8 @@ def barra_escala(valor: float, minimo: float, maximo: float, largura: int = 20) 
 
 class PreditorVies:
     def __init__(self, diretorio_modelo: Path) -> None:
+        hf_logging.set_verbosity_error()
+
         caminho_pesos = diretorio_modelo / "melhor_modelo.pt"
         caminho_meta = diretorio_modelo / "metadados.json"
 
@@ -76,6 +82,8 @@ class PreditorVies:
         with caminho_meta.open("r", encoding="utf-8") as arquivo:
             self.metadados = json.load(arquivo)
 
+        self.diretorio_modelo = diretorio_modelo
+        self.experimento = str(self.metadados.get("experimento", diretorio_modelo.name))
         self.cfg_fontes = carregar_yaml(CAMINHO_FONTES)
         self.padroes_mascara = carregar_padroes_mascara_globais(self.cfg_fontes)
         self.cabecalhos = {"User-Agent": self.cfg_fontes["coleta"]["agente_usuario"]}
@@ -84,12 +92,27 @@ class PreditorVies:
         self.usar_cuda = torch.cuda.is_available()
         self.dispositivo = torch.device("cuda" if self.usar_cuda else "cpu")
         self.comprimento_maximo = int(self.metadados["comprimento_maximo_tokens"])
+        self.tokens_inicio = self.metadados.get("tokens_inicio")
+        self.tokens_fim = self.metadados.get("tokens_fim")
+        self.usa_inicio_fim = (
+            self.tokens_inicio is not None and self.tokens_fim is not None
+        )
 
-        print(f"Carregando modelo de '{diretorio_modelo}' em {self.dispositivo}...")
+        modo_trunc = (
+            f"inicio({self.tokens_inicio}) + fim({self.tokens_fim})"
+            if self.usa_inicio_fim
+            else f"simples ({self.comprimento_maximo} tokens)"
+        )
+        print(
+            f"Carregando checkpoint '{self.experimento}' ({diretorio_modelo}) "
+            f"em {self.dispositivo} | Truncamento: {modo_trunc}..."
+        )
+
         self.tokenizador = AutoTokenizer.from_pretrained(diretorio_modelo)
         self.modelo = ModeloViesDuasSaidas(
             nome_modelo_base=self.metadados["modelo_base"],
             taxa_dropout=float(self.metadados["taxa_dropout"]),
+            multi_sample_dropout=bool(self.metadados.get("multi_sample_dropout", False)),
         ).to(self.dispositivo)
         self.modelo.load_state_dict(
             torch.load(caminho_pesos, map_location=self.dispositivo, weights_only=True)
@@ -98,16 +121,32 @@ class PreditorVies:
         print("Modelo pronto para inferencia.\n")
 
     @torch.no_grad()
-    def prever_texto(self, texto_completo: str) -> tuple[float, float, int]:
-        codificado = self.tokenizador(
-            texto_completo,
-            padding=True,
-            truncation=True,
-            max_length=self.comprimento_maximo,
-            return_tensors="pt",
+    def prever_texto(self, texto_completo: str) -> tuple[float, float, int, int]:
+        total_tokens_brutos = (
+            len(self.tokenizador.encode(texto_completo, add_special_tokens=False)) + 2
         )
-        input_ids = codificado["input_ids"].to(self.dispositivo)
-        attention_mask = codificado["attention_mask"].to(self.dispositivo)
+
+        if self.usa_inicio_fim:
+            ids = tokenizar_inicio_fim(
+                texto=texto_completo,
+                tokenizador=self.tokenizador,
+                comprimento_maximo=self.comprimento_maximo,
+                tokens_inicio=int(self.tokens_inicio),
+                tokens_fim=int(self.tokens_fim),
+            )
+            input_ids = torch.tensor([ids], dtype=torch.long, device=self.dispositivo)
+            attention_mask = torch.ones_like(input_ids, device=self.dispositivo)
+        else:
+            codificado = self.tokenizador(
+                texto_completo,
+                padding=True,
+                truncation=True,
+                max_length=self.comprimento_maximo,
+                return_tensors="pt",
+            )
+            input_ids = codificado["input_ids"].to(self.dispositivo)
+            attention_mask = codificado["attention_mask"].to(self.dispositivo)
+
         tokens_usados = int(attention_mask.sum().item())
 
         with torch.amp.autocast("cuda", enabled=self.usar_cuda):
@@ -116,7 +155,12 @@ class PreditorVies:
                 attention_mask=attention_mask,
             )
 
-        return float(dir_tensor.item()), float(int_tensor.item()), tokens_usados
+        return (
+            float(dir_tensor.item()),
+            float(int_tensor.item()),
+            tokens_usados,
+            total_tokens_brutos,
+        )
 
     def analisar_url(self, url: str) -> None:
         url = url.strip().strip('"').strip("'")
@@ -143,21 +187,32 @@ class PreditorVies:
             print("O texto ficou vazio apos a limpeza.\n")
             return
 
-        direcao, intensidade, tokens_usados = self.prever_texto(texto_completo)
-        dominio = urlparse(url).netloc.removeprefix("www.")
-        aviso_truncado = (
-            f" (texto longo: analisados os primeiros {self.comprimento_maximo} tokens)"
-            if tokens_usados >= self.comprimento_maximo
-            else ""
+        direcao, intensidade, tokens_usados, total_tokens = self.prever_texto(
+            texto_completo
         )
+        dominio = urlparse(url).netloc.removeprefix("www.")
 
-        print("-" * 74)
+        if total_tokens > self.comprimento_maximo:
+            if self.usa_inicio_fim:
+                aviso_trunc = (
+                    f" (truncado de {total_tokens}: "
+                    f"{self.tokens_inicio} inicio + {self.tokens_fim} fim)"
+                )
+            else:
+                aviso_trunc = (
+                    f" (truncado de {total_tokens}: primeiros {self.comprimento_maximo})"
+                )
+        else:
+            aviso_trunc = ""
+
+        print("-" * 76)
+        print(f"Modelo     : {self.experimento} ({self.diretorio_modelo})")
         print(f"Dominio    : {dominio}")
         print(f"Titulo     : {titulo_norm or '(sem titulo)'}")
         print(f"Data       : {dados.get('date') or '(nao informada)'}")
-        print(f"Volume     : {qtd_palavras} palavras | {tokens_usados} tokens{aviso_truncado}")
+        print(f"Volume     : {qtd_palavras} palavras | {tokens_usados} tokens{aviso_trunc}")
         print(f"Mascaras   : {m_tit + m_txt} mencao(oes) a portais substituidas por [PORTAL]")
-        print("-" * 74)
+        print("-" * 76)
         print(
             f"Direcao    : {direcao:+.3f}  Esq {barra_escala(direcao, -1.0, 1.0)} Dir  "
             f"-> {rotular_direcao(direcao)}"
@@ -166,8 +221,7 @@ class PreditorVies:
             f"Intensidade: {intensidade:.3f}  Fac {barra_escala(intensidade, 0.0, 1.0)} Opi  "
             f"-> {rotular_intensidade(intensidade)}"
         )
-        print("-" * 74)
-        print("Nota: resultado gerado pelo checkpoint piloto (187 artigos de treino).\n")
+        print("-" * 76 + "\n")
 
 
 def executar_inferencia(url: str | None, diretorio_modelo: Path) -> None:
@@ -208,7 +262,7 @@ if __name__ == "__main__":
         "--modelo",
         type=Path,
         default=DIRETORIO_MODELO_PADRAO,
-        help="Pasta do checkpoint treinado (padrao: modelos/bertimbau_piloto).",
+        help=f"Pasta do checkpoint treinado (padrao: {DIRETORIO_MODELO_PADRAO}).",
     )
     args = parser.parse_args()
     executar_inferencia(url=args.url, diretorio_modelo=args.modelo)
