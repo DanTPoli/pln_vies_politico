@@ -33,6 +33,17 @@ treinamento:
   delta_huber_direcao: 0.5
   delta_huber_intensidade: 0.25
   peso_perda_intensidade: 2.0
+  # Reamostragem ponderada por fonte no treino (WeightedRandomSampler):
+  # equaliza o peso de cada fonte para que fontes com mais noticias nao
+  # dominem o gradiente. Quando true, o DataLoader de treino usa sampler
+  # ponderado (peso = 1/contagem_da_fonte) e desabilita o shuffle.
+  # Se a chave faltar, o codigo assume False e mantem shuffle=True (comportamento antigo).
+  balancear_por_fonte: true
+  # Centragem do alvo de direcao: subtrai a media dos rotulos de direcao do
+  # treino dos alvos usados na perda (treino e validacao) e re-soma esse
+  # deslocamento na predicao final, neutralizando qualquer prior residual.
+  # Se a chave faltar, o codigo assume False (comportamento antigo).
+  centrar_alvo_direcao: true
 
 dados:
   minimo_palavras: 80

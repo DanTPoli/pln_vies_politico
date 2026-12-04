@@ -12,7 +12,7 @@ import pandas as pd
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from tqdm import tqdm
 from transformers import (
     AutoTokenizer,
@@ -47,9 +47,20 @@ class ConjuntoNoticias(Dataset):
         self.textos = df[COLUNA_TEXTO].astype(str).tolist()
         self.direcoes = df["direcao_rotulo"].astype(np.float32).to_numpy()
         self.intensidades = df["intensidade_rotulo"].astype(np.float32).to_numpy()
+        # id_fonte e usado pelo balanceamento por fonte (WeightedRandomSampler).
+        # Mantemos um fallback seguro: se a coluna nao existir no DataFrame,
+        # expomos None para que o balanceamento possa ser desativado sem quebrar.
+        if "id_fonte" in df.columns:
+            self.ids_fonte = df["id_fonte"].astype(str).tolist()
+        else:
+            self.ids_fonte = None
 
     def __len__(self) -> int:
         return len(self.textos)
+
+    @property
+    def tem_id_fonte(self) -> bool:
+        return self.ids_fonte is not None
 
     def __getitem__(self, indice: int) -> dict:
         return {
@@ -170,7 +181,15 @@ def avaliar_modelo(
     peso_int: float,
     dispositivo: torch.device,
     usar_fp16: bool,
+    deslocamento_direcao: float = 0.0,
 ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    # deslocamento_direcao e a media dos alvos de direcao do treino, usada na
+    # centragem (centrar_alvo_direcao). Dentro da perda o alvo e deslocado para
+    # o espaco centrado (alvo - deslocamento), pois o modelo aprende a prever
+    # nesse espaco. Ja os arrays retornados (reais_dir/prevs_dir) sao trazidos
+    # de volta a escala [-1, 1] original somando o deslocamento APOS o tanh do
+    # modelo, garantindo que metricas e saidas fiquem na escala original.
+    # Quando deslocamento_direcao == 0.0 o comportamento e identico ao antigo.
     modelo.eval()
     perdas = []
     reais_dir, prevs_dir = [], []
@@ -181,14 +200,20 @@ def avaliar_modelo(
         attention_mask = lote["attention_mask"].to(dispositivo)
         alvo_dir = lote["direcao"].to(dispositivo)
         alvo_int = lote["intensidade"].to(dispositivo)
+        # Alvo centrado usado apenas no calculo da perda.
+        alvo_dir_centrado = alvo_dir - deslocamento_direcao
 
         with torch.amp.autocast("cuda", enabled=usar_fp16):
             prev_dir, prev_int = modelo(input_ids=input_ids, attention_mask=attention_mask)
-            perda = criterio_dir(prev_dir, alvo_dir) + peso_int * criterio_int(prev_int, alvo_int)
+            perda = criterio_dir(prev_dir, alvo_dir_centrado) + peso_int * criterio_int(
+                prev_int, alvo_int
+            )
 
         perdas.append(float(perda.item()))
+        # Re-soma do deslocamento APOS o tanh: a nao linearidade atua no espaco
+        # centrado e so depois trazemos a predicao de volta a escala original.
         reais_dir.append(alvo_dir.cpu().numpy())
-        prevs_dir.append(prev_dir.float().cpu().numpy())
+        prevs_dir.append(prev_dir.float().cpu().numpy() + deslocamento_direcao)
         reais_int.append(alvo_int.cpu().numpy())
         prevs_int.append(prev_int.float().cpu().numpy())
 
@@ -230,6 +255,9 @@ def treinar_bertimbau(experimento: str = "400") -> None:
     decaimento_peso = float(cfg_tr["decaimento_peso"])
     proporcao_aquecimento = float(cfg_tr["proporcao_aquecimento"])
     tipo_agendador = str(cfg_tr.get("agendador", "cosseno")).lower()
+    # Novas chaves com defaults que preservam o comportamento antigo quando ausentes.
+    balancear_por_fonte = bool(cfg_tr.get("balancear_por_fonte", False))
+    centrar_alvo_direcao = bool(cfg_tr.get("centrar_alvo_direcao", False))
 
     dir_processados = Path(cfg["dados"]["diretorio_processados"])
     df_treino = pd.read_parquet(dir_processados / "treino.parquet")
@@ -250,10 +278,56 @@ def treinar_bertimbau(experimento: str = "400") -> None:
         tokenizador, comprimento_maximo, tokens_inicio, tokens_fim
     )
 
+    # Centragem do alvo de direcao: deslocamento = media dos rotulos de direcao
+    # do treino. Quando desativada (ou chave ausente), deslocamento = 0.0 e o
+    # comportamento e identico ao antigo. Como a FEAT-002 ja zerou a media dos
+    # rotulos de treino, o deslocamento tende a ~0, mas a mecanica fica correta
+    # para qualquer distribuicao de rotulos.
+    deslocamento_direcao = 0.0
+    if centrar_alvo_direcao:
+        deslocamento_direcao = float(df_treino["direcao_rotulo"].astype(np.float32).mean())
+        print(
+            f"Centragem do alvo de direcao ativada | deslocamento = {deslocamento_direcao:+.4f}"
+        )
+
+    conjunto_treino = ConjuntoNoticias(df_treino)
+
+    # Balanceamento por fonte: WeightedRandomSampler com peso por amostra =
+    # 1/contagem_da_fonte. Sampler e shuffle sao mutuamente exclusivos, entao
+    # quando o sampler e usado o shuffle e desativado. Fallback seguro: se a
+    # coluna id_fonte faltar, avisamos e caimos para shuffle=True.
+    amostrador_treino = None
+    usar_shuffle_treino = True
+    if balancear_por_fonte:
+        if conjunto_treino.tem_id_fonte:
+            ids_fonte_treino = conjunto_treino.ids_fonte
+            contagem_por_fonte: dict[str, int] = {}
+            for id_fonte in ids_fonte_treino:
+                contagem_por_fonte[id_fonte] = contagem_por_fonte.get(id_fonte, 0) + 1
+            pesos_amostra = [
+                1.0 / contagem_por_fonte[id_fonte] for id_fonte in ids_fonte_treino
+            ]
+            amostrador_treino = WeightedRandomSampler(
+                weights=torch.as_tensor(pesos_amostra, dtype=torch.double),
+                num_samples=len(pesos_amostra),
+                replacement=True,
+            )
+            usar_shuffle_treino = False
+            print(
+                "Balanceamento por fonte ativado | "
+                f"{len(contagem_por_fonte)} fontes de treino equalizadas via WeightedRandomSampler"
+            )
+        else:
+            print(
+                "AVISO: 'balancear_por_fonte' ativo, mas a coluna 'id_fonte' nao existe no "
+                "conjunto de treino. Balanceamento desativado; usando shuffle=True."
+            )
+
     loader_treino = DataLoader(
-        ConjuntoNoticias(df_treino),
+        conjunto_treino,
         batch_size=tamanho_lote,
-        shuffle=True,
+        shuffle=usar_shuffle_treino,
+        sampler=amostrador_treino,
         num_workers=0,
         collate_fn=funcao_lote,
     )
@@ -326,10 +400,13 @@ def treinar_bertimbau(experimento: str = "400") -> None:
             attention_mask = lote["attention_mask"].to(dispositivo)
             alvo_dir = lote["direcao"].to(dispositivo)
             alvo_int = lote["intensidade"].to(dispositivo)
+            # Alvo de direcao centrado para a perda (subtrai o deslocamento).
+            # Quando a centragem esta desativada, deslocamento_direcao == 0.0.
+            alvo_dir_centrado = alvo_dir - deslocamento_direcao
 
             with torch.amp.autocast("cuda", enabled=usar_fp16):
                 prev_dir, prev_int = modelo(input_ids=input_ids, attention_mask=attention_mask)
-                perda_bruta = criterio_dir(prev_dir, alvo_dir) + peso_int * criterio_int(
+                perda_bruta = criterio_dir(prev_dir, alvo_dir_centrado) + peso_int * criterio_int(
                     prev_int, alvo_int
                 )
                 perda_norm = perda_bruta / passos_acumulacao
@@ -355,6 +432,7 @@ def treinar_bertimbau(experimento: str = "400") -> None:
             peso_int,
             dispositivo,
             usar_fp16,
+            deslocamento_direcao,
         )
         met_dir_val = calcular_metricas(r_dir, p_dir)
         met_int_val = calcular_metricas(r_int, p_int)
@@ -398,6 +476,7 @@ def treinar_bertimbau(experimento: str = "400") -> None:
         peso_int,
         dispositivo,
         usar_fp16,
+        deslocamento_direcao,
     )
     _, r_dir_tst, p_dir_tst, r_int_tst, p_int_tst = avaliar_modelo(
         modelo,
@@ -407,6 +486,7 @@ def treinar_bertimbau(experimento: str = "400") -> None:
         peso_int,
         dispositivo,
         usar_fp16,
+        deslocamento_direcao,
     )
 
     met_val = {
@@ -416,6 +496,24 @@ def treinar_bertimbau(experimento: str = "400") -> None:
     met_tst = {
         "direcao": calcular_metricas(r_dir_tst, p_dir_tst),
         "intensidade": calcular_metricas(r_int_tst, p_int_tst),
+    }
+
+    # Vies de predicao de direcao: quantifica o deslocamento sistemico das
+    # predicoes em relacao aos alvos (media_prev - media_real). Reaproveita os
+    # arrays ja calculados (sem re-inferencia); valores positivos indicam
+    # deslocamento a direita e negativos deslocamento a esquerda.
+    def _resumo_vies(reais: np.ndarray, previstos: np.ndarray) -> dict:
+        media_prev = float(np.mean(previstos))
+        media_real = float(np.mean(reais))
+        return {
+            "media_prev": round(media_prev, 4),
+            "media_real": round(media_real, 4),
+            "vies_medio": round(media_prev - media_real, 4),
+        }
+
+    vies_predicao = {
+        "validacao": _resumo_vies(r_dir_val, p_dir_val),
+        "teste": _resumo_vies(r_dir_tst, p_dir_tst),
     }
 
     pico_vram_mb = (
@@ -432,6 +530,16 @@ def treinar_bertimbau(experimento: str = "400") -> None:
                 f"{nome_conj:<10} | {saida:<11} | {m['mae']:<7.4f} | "
                 f"{m['rmse']:<7.4f} | {m['correlacao_pearson']:+.4f}"
             )
+
+    print("\nVies de predicao de direcao (media_prev - media_real):")
+    print(f"{'Conjunto':<10} | {'Media prev':<11} | {'Media real':<11} | {'Vies medio'}")
+    print("-" * 52)
+    for nome_conj in ("validacao", "teste"):
+        vp = vies_predicao[nome_conj]
+        print(
+            f"{nome_conj:<10} | {vp['media_prev']:>+11.4f} | "
+            f"{vp['media_real']:>+11.4f} | {vp['vies_medio']:>+.4f}"
+        )
 
     df_avaliacao = df_teste.copy()
     df_avaliacao["prev_direcao"] = p_dir_tst
@@ -486,6 +594,7 @@ def treinar_bertimbau(experimento: str = "400") -> None:
         "pico_vram_mb": pico_vram_mb,
         "historico_epocas": historico_epocas,
         "metricas": {"validacao": met_val, "teste": met_tst},
+        "vies_predicao": vies_predicao,
         "teste_por_fonte": teste_por_fonte,
     }
     caminho_relatorio = Path(f"relatorios/metricas_bertimbau_{experimento}.json")
