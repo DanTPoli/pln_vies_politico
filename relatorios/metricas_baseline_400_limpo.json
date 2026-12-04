@@ -1,0 +1,243 @@
+{
+  "modelo": "baseline_tfidf_ridge_400_limpo",
+  "experimento": "400_limpo",
+  "coluna_texto": "texto_completo",
+  "artigos": {
+    "treino": 1908,
+    "validacao": 477,
+    "teste": 1188
+  },
+  "vocabulario_termos": 81133,
+  "metricas": {
+    "validacao": {
+      "direcao": {
+        "mae": 0.3998,
+        "rmse": 0.4754,
+        "correlacao_pearson": 0.6486
+      },
+      "intensidade": {
+        "mae": 0.1267,
+        "rmse": 0.1636,
+        "correlacao_pearson": 0.7385
+      }
+    },
+    "teste": {
+      "direcao": {
+        "mae": 0.5589,
+        "rmse": 0.6608,
+        "correlacao_pearson": 0.1927
+      },
+      "intensidade": {
+        "mae": 0.2089,
+        "rmse": 0.2296,
+        "correlacao_pearson": 0.1658
+      }
+    }
+  },
+  "teste_por_fonte": {
+    "brasil_247": {
+      "direcao_real_media": -0.85,
+      "direcao_prevista_media": -0.094,
+      "intensidade_real_media": 0.772,
+      "intensidade_prevista_media": 0.567
+    },
+    "cnn_brasil": {
+      "direcao_real_media": 0.0,
+      "direcao_prevista_media": -0.023,
+      "intensidade_real_media": 0.276,
+      "intensidade_prevista_media": 0.542
+    },
+    "pleno_news": {
+      "direcao_real_media": 0.8,
+      "direcao_prevista_media": -0.022,
+      "intensidade_real_media": 0.715,
+      "intensidade_prevista_media": 0.559
+    }
+  },
+  "auditoria_termos": {
+    "puxam_esquerda": [
+      [
+        "após",
+        -0.671
+      ],
+      [
+        "de novembro",
+        -0.481
+      ],
+      [
+        "cultura",
+        -0.457
+      ],
+      [
+        "novembro",
+        -0.425
+      ],
+      [
+        "extrema direita",
+        -0.416
+      ],
+      [
+        "extrema",
+        -0.413
+      ],
+      [
+        "popular",
+        -0.404
+      ],
+      [
+        "golpistas",
+        -0.395
+      ],
+      [
+        "aponta",
+        -0.395
+      ],
+      [
+        "negra",
+        -0.393
+      ],
+      [
+        "vai",
+        -0.379
+      ],
+      [
+        "cultural",
+        -0.373
+      ]
+    ],
+    "puxam_direita": [
+      [
+        "afirmou que",
+        0.524
+      ],
+      [
+        "depois",
+        0.485
+      ],
+      [
+        "afirmou",
+        0.458
+      ],
+      [
+        "depois de",
+        0.442
+      ],
+      [
+        "de julho",
+        0.419
+      ],
+      [
+        "junho",
+        0.413
+      ],
+      [
+        "pré",
+        0.412
+      ],
+      [
+        "federal stf",
+        0.405
+      ],
+      [
+        "pré candidato",
+        0.403
+      ],
+      [
+        "foto",
+        0.384
+      ],
+      [
+        "disse que",
+        0.377
+      ],
+      [
+        "julho",
+        0.364
+      ]
+    ],
+    "puxam_factual": [
+      [
+        "turno",
+        -0.351
+      ],
+      [
+        "flávio",
+        -0.29
+      ],
+      [
+        "segundo turno",
+        -0.245
+      ],
+      [
+        "diz",
+        -0.241
+      ],
+      [
+        "flávio bolsonaro",
+        -0.226
+      ],
+      [
+        "domingo",
+        -0.22
+      ],
+      [
+        "votação",
+        -0.218
+      ],
+      [
+        "candidato",
+        -0.215
+      ],
+      [
+        "turno das",
+        -0.208
+      ],
+      [
+        "candidatos",
+        -0.193
+      ]
+    ],
+    "puxam_opinativo": [
+      [
+        "uma",
+        0.149
+      ],
+      [
+        "reais",
+        0.14
+      ],
+      [
+        "em de",
+        0.139
+      ],
+      [
+        "pré",
+        0.137
+      ],
+      [
+        "de reais",
+        0.125
+      ],
+      [
+        "pré candidato",
+        0.123
+      ],
+      [
+        "novembro",
+        0.123
+      ],
+      [
+        "de novembro",
+        0.123
+      ],
+      [
+        "mobilização",
+        0.116
+      ],
+      [
+        "lula pt",
+        0.113
+      ]
+    ]
+  }
+}
