@@ -16,9 +16,13 @@ CAMINHO_TREINO = Path("configuracoes/treino.yaml")
 # Palavras funcionais exclusivas para separar portugues de ingles/espanhol sem falsos positivos
 PALAVRAS_PT_EXCLUSIVAS = {
     "não", "são", "dos", "das", "pelo", "pela", "também", "após", "até",
-    "estão", "foram", "disse", "ainda", "com", "uma", "mais", "sem", "hoje",
+    "estão", "foram", "disse", "ainda", "uma", "mais", "sem", "hoje",
     "então", "isso", "esse", "essa", "você", "governo", "ano", "anos",
-    "muito", "quando", "onde",
+    "muito", "foi", "será", "nesta", "neste", "às", "aos", "têm", "fez",
+    "afirmou", "declarou", "brasileiro", "brasileira", "segundo", "contra",
+    "nos", "nas", "num", "numa", "seus", "suas", "ele", "ela", "eles",
+    "elas", "seu", "sua", "sobre", "entre", "pode", "podem", "deve",
+    "ministro", "presidente", "brasil",
 }
 PALAVRAS_EN_EXCLUSIVAS = {
     "the", "and", "with", "that", "from", "have", "has", "been", "this",
@@ -30,7 +34,6 @@ PALAVRAS_ES_EXCLUSIVAS = {
     "los", "las", "del", "pero", "según", "están", "también", "había",
     "gobierno", "año", "años", "hacia", "quienes", "mientras", "dijo",
     "muy", "cuando", "donde", "más", "fueron", "sin", "puede", "pueden",
-    "son", "con", "una",
 }
 
 # Padroes testados apos remover marcadores iniciais (-, *, emojis) da linha
@@ -127,12 +130,13 @@ def detectar_idioma_texto(texto: str) -> str:
     qtd_pt = sum(1 for t in tokens if t in PALAVRAS_PT_EXCLUSIVAS)
     qtd_en = sum(1 for t in tokens if t in PALAVRAS_EN_EXCLUSIVAS)
     qtd_es = sum(1 for t in tokens if t in PALAVRAS_ES_EXCLUSIVAS)
+    qtd_sinais_pt = sum(texto.lower().count(c) for c in ("ã", "õ", "ç"))
 
     if qtd_en >= 8 and qtd_en > qtd_pt:
         return "en"
     if qtd_es >= 8 and qtd_es > qtd_pt:
         return "es"
-    if qtd_pt >= 3:
+    if qtd_pt >= 2 or qtd_sinais_pt >= 2:
         return "pt"
     return "outro"
 

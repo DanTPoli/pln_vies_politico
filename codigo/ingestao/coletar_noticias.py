@@ -40,6 +40,24 @@ SITEMAPS_IGNORADOS = (
     "sitemap-root", "postlift",
 )
 
+PALAVRAS_SLUG_EN_EXCLUSIVAS = {
+    "the", "and", "with", "from", "that", "this", "their", "they", "have",
+    "has", "been", "were", "which", "would", "amid", "after", "against",
+    "into", "about", "between", "under", "through", "without", "within",
+    "says", "needs", "calls", "warn", "warns", "who", "why", "how",
+    "what", "where", "when", "brazils", "brazilian",
+}
+
+
+def slug_parece_ingles(url: str) -> bool:
+    caminho = urlparse(url).path.strip("/").lower()
+    if not caminho:
+        return False
+    slug = caminho.split("/")[-1]
+    palavras = [p for p in re.split(r"[^a-z]+", slug) if len(p) >= 3]
+    qtd_en = sum(1 for p in palavras if p in PALAVRAS_SLUG_EN_EXCLUSIVAS)
+    return qtd_en >= 2
+
 
 def carregar_yaml(caminho: Path) -> dict:
     with caminho.open("r", encoding="utf-8") as arquivo:
@@ -105,6 +123,10 @@ def url_parece_artigo(
     if segmentos_excluidos and any(seg in caminho for seg in segmentos_excluidos):
         return False
     if padroes_obrigatorios and not any(p in caminho for p in padroes_obrigatorios):
+        return False
+    if padroes_obrigatorios and not any(p in caminho for p in padroes_obrigatorios):
+        return False
+    if slug_parece_ingles(url):
         return False
     return True
 
@@ -226,6 +248,7 @@ def buscar_urls_sitemap(
     padroes_obrigatorios: list[str] | None = None,
     segmentos_excluidos: list[str] | None = None,
     max_sub_sitemaps: int = 30,
+    urls_ignoradas: set[str] | None = None,
     sessao: requests.Session | None = None,
 ) -> list[str]:
     cliente = sessao or requests
@@ -262,7 +285,7 @@ def buscar_urls_sitemap(
         )
 
     urls_encontradas = []
-    vistas = set()
+    vistas = set(urls_ignoradas or set())
 
     for url_sm in candidatos_sitemap[:15]:
         if len(urls_encontradas) >= limite_candidatos:
@@ -329,16 +352,18 @@ def buscar_urls_listagem_paginada(
     segmentos_excluidos: list[str] | None = None,
     max_paginas: int = 25,
     deslocamento_paginacao: int = 0,
+    urls_ignoradas: set[str] | None = None,
     sessao: requests.Session | None = None,
 ) -> list[str]:
     cliente = sessao or requests
     urls_encontradas = []
-    vistas = set()
+    vistas = set(urls_ignoradas or set())
 
     for url_base in urls_base:
         if len(urls_encontradas) >= limite_candidatos:
             break
 
+        links_pagina_anterior: set[str] = set()
         for pagina in range(1, max_paginas + 1):
             if len(urls_encontradas) >= limite_candidatos:
                 break
@@ -361,20 +386,22 @@ def buscar_urls_listagem_paginada(
                     break
 
                 sopa = BeautifulSoup(resp.text, "html.parser")
-                novos_na_pagina = 0
+                encontrados_pagina: set[str] = set()
                 for ancora in sopa.find_all("a", href=True):
                     link_abs = normalizar_url(urljoin(url_pagina, ancora["href"]))
-                    if link_abs not in vistas and url_parece_artigo(
+                    if url_parece_artigo(
                         link_abs, dominio, padroes_obrigatorios, segmentos_excluidos
                     ):
-                        vistas.add(link_abs)
-                        urls_encontradas.append(link_abs)
-                        novos_na_pagina += 1
-                        if len(urls_encontradas) >= limite_candidatos:
-                            break
+                        encontrados_pagina.add(link_abs)
+                        if link_abs not in vistas:
+                            vistas.add(link_abs)
+                            urls_encontradas.append(link_abs)
+                            if len(urls_encontradas) >= limite_candidatos:
+                                break
 
-                if novos_na_pagina == 0:
+                if not encontrados_pagina or encontrados_pagina == links_pagina_anterior:
                     break
+                links_pagina_anterior = encontrados_pagina
             except requests.RequestException:
                 break
 
@@ -497,6 +524,7 @@ def coletar_fonte(
                 padroes_obrigatorios=padroes_obrigatorios,
                 segmentos_excluidos=segmentos_excluidos,
                 max_sub_sitemaps=max_sub_sitemaps,
+                urls_ignoradas=vistas,
                 sessao=sessao,
             )
             for url in urls_sm:
@@ -517,6 +545,7 @@ def coletar_fonte(
                 segmentos_excluidos=segmentos_excluidos,
                 max_paginas=max_paginas,
                 deslocamento_paginacao=deslocamento_paginacao,
+                urls_ignoradas=vistas,
                 sessao=sessao,
             )
             for url in urls_pag:

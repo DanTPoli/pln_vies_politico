@@ -62,13 +62,20 @@ fontes:
   - id: brasil_de_fato
     nome: "Brasil de Fato"
     urls_feed:
-      - "https://www.brasildefato.com.br/feed/"
+      - "https://www.brasildefato.com.br/rss2.xml"
+    urls_listagem_paginada:
+      - "https://www.brasildefato.com.br/politica/"
+      - "https://www.brasildefato.com.br/economia/"
+      - "https://www.brasildefato.com.br/direitos-humanos/"
+      - "https://www.brasildefato.com.br/brasil/"
+      - "https://www.brasildefato.com.br/internacional/"
+    formato_paginacao: "{url}page/{pagina}/"
     grupo_divisao: treino
     espectro: esquerda
-    direcao_padrao: -0.85
+    direcao_padrao: -0.80
     intensidade_padrao: 0.70
-    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/colunista/", "/editorial/"]
-    termos_mascarados: ["Brasil de Fato", "BdF", "O Antagonista", "Antagonista", "Crusoé", "Crusoe"]
+    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/artigos/"]
+    termos_mascarados: ["Brasil de Fato", "BdF"]
 
   - id: carta_capital
     nome: "CartaCapital"
