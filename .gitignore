@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Ambientes virtuais
+.venv/
+venv/
+
+# Segredos e credenciais
+.env
+.env.*
+
+# Dados (ignora os arquivos de dados, preserva subpastas e .gitkeep)
+data/**
+!data/**/
+!data/**/.gitkeep
+
+# Modelos treinados (ignora arquivos pesados, preserva .gitkeep)
+models/**
+!models/**/
+!models/**/.gitkeep
+
+# Notebooks e logs locais
+.ipynb_checkpoints/
+mlruns/
+wandb/
+
+# Windows e VS Code
+Thumbs.db
+.vscode/
