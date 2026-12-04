@@ -62,19 +62,23 @@ fontes:
   - id: brasil_de_fato
     nome: "Brasil de Fato"
     urls_feed:
-      - "https://www.brasildefato.com.br/rss2.xml"
+      - "https://www.brasildefato.com.br/feed/"
+    usar_sitemap: false
     urls_listagem_paginada:
-      - "https://www.brasildefato.com.br/politica/"
-      - "https://www.brasildefato.com.br/economia/"
-      - "https://www.brasildefato.com.br/direitos-humanos/"
-      - "https://www.brasildefato.com.br/brasil/"
-      - "https://www.brasildefato.com.br/internacional/"
+      - "https://www.brasildefato.com.br/editoria/politica/"
+      - "https://www.brasildefato.com.br/editoria/brasil/"
+      - "https://www.brasildefato.com.br/editoria/economia/"
+      - "https://www.brasildefato.com.br/editoria/internacional/"
+      - "https://www.brasildefato.com.br/editoria/geral/"
+      - "https://www.brasildefato.com.br/editoria/direitos/lutas/"
+      - "https://www.brasildefato.com.br/editoria/opiniao/editorial/"
     formato_paginacao: "{url}page/{pagina}/"
     grupo_divisao: treino
     espectro: esquerda
     direcao_padrao: -0.80
     intensidade_padrao: 0.70
-    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/artigos/"]
+    padroes_url_obrigatorios: ["/2026/"]
+    padroes_url_opiniao: ["/opiniao/", "/colunas/", "/colunista/", "/artigos/"]
     termos_mascarados: ["Brasil de Fato", "BdF"]
 
   - id: carta_capital
