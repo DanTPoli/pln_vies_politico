@@ -578,6 +578,12 @@ def treinar_bertimbau(experimento: str = "400") -> None:
         "multi_sample_dropout": multi_sample_dropout,
         "coluna_texto": COLUNA_TEXTO,
         "restricoes_saida": {"direcao": "tanh [-1, 1]", "intensidade": "sigmoid [0, 1]"},
+        # Persistimos o deslocamento da centragem (media dos alvos de direcao do
+        # treino, ou 0.0 quando centrar_alvo_direcao=False) para a inferencia poder
+        # re-somar o mesmo valor apos o tanh. Reutiliza a variavel ja calculada.
+        "deslocamento_direcao": float(deslocamento_direcao),
+        "balancear_por_fonte": bool(balancear_por_fonte),
+        "centrar_alvo_direcao": bool(centrar_alvo_direcao),
     }
     with (dir_modelo / "metadados.json").open("w", encoding="utf-8") as arquivo:
         json.dump(metadados, arquivo, ensure_ascii=False, indent=2)
