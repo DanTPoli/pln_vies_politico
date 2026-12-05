@@ -133,6 +133,34 @@ def calcular_metricas(y_real: np.ndarray, y_previsto: np.ndarray) -> dict:
     }
 
 
+def calcular_penalidade_vies_por_fonte(
+    ids_fonte: np.ndarray,
+    reais_dir: np.ndarray,
+    prevs_dir: np.ndarray,
+) -> float:
+    # Penalidade de vies por fonte restrita a validacao (que vem SO das 6
+    # fontes de treino). Para cada fonte calculamos o vies de direcao
+    # (media_prev - media_real) e agregamos pela MEDIA dos valores absolutos.
+    # Penalizar esse vies medio entre fontes combate a memorizacao do estilo
+    # e da epoca das redacoes das 6 fontes de treino: preferimos epocas que
+    # acertam a direcao de forma equilibrada entre as fontes, em vez de epocas
+    # que apenas minimizam a perda agregada acertando mais em algumas fontes e
+    # deslocando sistematicamente outras. Os arrays vem alinhados a ordem de
+    # df_validacao (loader_validacao usa shuffle=False), entao ids_fonte pode
+    # ser indexado diretamente pelas mesmas posicoes.
+    ids_fonte = np.asarray(ids_fonte)
+    vieses = []
+    for fonte in np.unique(ids_fonte):
+        mascara = ids_fonte == fonte
+        if not np.any(mascara):
+            continue
+        vies_fonte = float(np.mean(prevs_dir[mascara]) - np.mean(reais_dir[mascara]))
+        vieses.append(abs(vies_fonte))
+    if not vieses:
+        return 0.0
+    return float(np.mean(vieses))
+
+
 def criar_criterios(cfg_treino: dict) -> tuple[nn.Module, nn.Module, float]:
     nome_perda = str(cfg_treino.get("funcao_perda", "huber")).lower()
     peso_int = float(cfg_treino.get("peso_perda_intensidade", 2.0))
@@ -258,6 +286,11 @@ def treinar_bertimbau(experimento: str = "400") -> None:
     # Novas chaves com defaults que preservam o comportamento antigo quando ausentes.
     balancear_por_fonte = bool(cfg_tr.get("balancear_por_fonte", False))
     centrar_alvo_direcao = bool(cfg_tr.get("centrar_alvo_direcao", False))
+    # Selecao de epoca penalizando o vies medio por fonte na validacao.
+    # Com defaults seguros, a flag ausente reproduz o comportamento antigo
+    # (score de selecao = perda_validacao).
+    selecao_epoca_penaliza_vies = bool(cfg_tr.get("selecao_epoca_penaliza_vies", False))
+    peso_penalidade_vies = float(cfg_tr.get("peso_penalidade_vies_fonte", 1.0))
 
     dir_processados = Path(cfg["dados"]["diretorio_processados"])
     df_treino = pd.read_parquet(dir_processados / "treino.parquet")
@@ -380,9 +413,34 @@ def treinar_bertimbau(experimento: str = "400") -> None:
     dir_modelo.mkdir(parents=True, exist_ok=True)
     caminho_pesos = dir_modelo / "melhor_modelo.pt"
 
-    melhor_perda_val = float("inf")
+    # Score de selecao do melhor checkpoint. Quando a penalizacao de vies por
+    # fonte esta desativada, o score e identico a perda_validacao, reproduzindo
+    # exatamente o comportamento antigo (menor perda_validacao). Quando ativa,
+    # o score passa a somar a penalidade ponderada (ver uso no laco de epocas).
+    melhor_score_selecao = float("inf")
     epocas_sem_melhora = 0
     historico_epocas = []
+
+    # id_fonte da validacao alinhado a ordem dos arrays retornados por
+    # avaliar_modelo (loader_validacao usa shuffle=False, logo mesma ordem de
+    # df_validacao). Usado apenas quando a penalizacao de vies esta ativa.
+    # Fallback seguro: sem a coluna id_fonte nao ha como agrupar por fonte,
+    # entao a penalidade fica neutra (0.0) e o score cai para perda_validacao.
+    if "id_fonte" in df_validacao.columns:
+        ids_fonte_validacao = df_validacao["id_fonte"].astype(str).to_numpy()
+    else:
+        ids_fonte_validacao = None
+        if selecao_epoca_penaliza_vies:
+            print(
+                "AVISO: 'selecao_epoca_penaliza_vies' ativo, mas a coluna 'id_fonte' nao "
+                "existe na validacao. Penalidade de vies desativada; score = perda_validacao."
+            )
+
+    if selecao_epoca_penaliza_vies:
+        print(
+            "Selecao de epoca penalizando vies por fonte ativada | "
+            f"peso = {peso_penalidade_vies:.3f}"
+        )
 
     print(
         f"\nIniciando fine-tuning por ate {epocas} epocas "
@@ -446,21 +504,43 @@ def treinar_bertimbau(experimento: str = "400") -> None:
         }
         historico_epocas.append(resumo_epoca)
 
+        # Score de selecao da epoca. Com a flag desativada (ou sem id_fonte na
+        # validacao) a penalidade e 0.0 e score_selecao == perda_val, logo a
+        # escolha do melhor checkpoint e o early stopping sao identicos ao
+        # comportamento antigo. Com a flag ativa, somamos a penalidade de vies
+        # medio por fonte (so da validacao, nunca do teste) ponderada pelo peso
+        # configurado. A penalidade usa EXCLUSIVAMENTE os arrays de validacao
+        # (r_dir/p_dir), alinhados a df_validacao; df_teste/loader_teste NUNCA
+        # participam da selecao de epoca.
+        penalidade_vies = 0.0
+        if selecao_epoca_penaliza_vies and ids_fonte_validacao is not None:
+            penalidade_vies = calcular_penalidade_vies_por_fonte(
+                ids_fonte_validacao, r_dir, p_dir
+            )
+        score_selecao = perda_val + peso_penalidade_vies * penalidade_vies
+
         marcador = ""
-        if perda_val < melhor_perda_val:
-            melhor_perda_val = perda_val
+        if score_selecao < melhor_score_selecao:
+            melhor_score_selecao = score_selecao
             epocas_sem_melhora = 0
             torch.save(modelo.state_dict(), caminho_pesos)
             marcador = " [melhor]"
         else:
             epocas_sem_melhora += 1
 
-        print(
+        linha_log = (
             f"  Epoca {epoca}: perda_treino={resumo_epoca['perda_treino']:.4f} | "
             f"perda_val={perda_val:.4f} | "
             f"val_dir_r={met_dir_val['correlacao_pearson']:+.3f} | "
-            f"val_int_r={met_int_val['correlacao_pearson']:+.3f}{marcador}"
+            f"val_int_r={met_int_val['correlacao_pearson']:+.3f}"
         )
+        # So estendemos o log com penalidade/score quando a flag esta ativa,
+        # preservando o formato existente dos prints no comportamento antigo.
+        if selecao_epoca_penaliza_vies:
+            linha_log += (
+                f" | pen_vies={penalidade_vies:.4f} | score={score_selecao:.4f}"
+            )
+        print(linha_log + marcador)
 
         if epocas_sem_melhora >= paciencia:
             print(f"  Parada antecipada acionada apos {paciencia} epocas sem melhora na validacao.")
