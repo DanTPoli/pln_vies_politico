@@ -1,3 +1,5 @@
+import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shutil
@@ -15,7 +17,18 @@ from codigo.ingestao.coletar_noticias import (
 from codigo.preprocessamento.limpar_noticias import detectar_idioma_texto
 
 
-def purgar_brutos() -> None:
+def converter_data_minima(data_minima: str) -> datetime:
+    """Converte uma data YYYY-MM-DD para o mesmo tipo de calcular_data_corte.
+
+    Usa timezone UTC para que a comparacao em artigo_dentro_da_janela
+    (que interpreta a data do artigo como UTC) funcione de forma identica.
+    """
+    return datetime.strptime(data_minima.strip()[:10], "%Y-%m-%d").replace(
+        tzinfo=timezone.utc
+    )
+
+
+def purgar_brutos(fonte: str | None = None, data_minima: str | None = None) -> None:
     cfg_fontes = carregar_yaml(CAMINHO_FONTES)
     cfg_treino = carregar_yaml(CAMINHO_TREINO)
 
@@ -26,19 +39,41 @@ def purgar_brutos() -> None:
     cfg_coleta = cfg_fontes["coleta"]
     meta = int(cfg_coleta["maximo_artigos_por_fonte"])
     janela_dias = int(cfg_coleta.get("janela_maxima_dias", 365))
-    data_corte = calcular_data_corte(janela_dias)
+    if data_minima:
+        data_corte = converter_data_minima(data_minima)
+        descricao_corte = f"Data de corte (--data-minima): {data_corte.strftime('%Y-%m-%d')}"
+    else:
+        data_corte = calcular_data_corte(janela_dias)
+        descricao_corte = (
+            f"Data de corte (hoje - {janela_dias} dias): {data_corte.strftime('%Y-%m-%d')}"
+        )
     segmentos_excluidos = [s.lower() for s in cfg_coleta.get("segmentos_url_excluidos", [])]
     frases_descarte = [f.lower() for f in cfg_coleta.get("frases_descarte_artigo", [])]
 
-    print(f"Data de corte (hoje - {janela_dias} dias): {data_corte.strftime('%Y-%m-%d')}")
+    print(descricao_corte)
+    if fonte:
+        print(f"Fonte alvo (--fonte): {fonte} (as demais fontes nao sao tocadas)")
     print(f"Backup de seguranca salvo em: {dir_backup}\n")
+
+    if fonte:
+        caminho_alvo = dir_brutos / f"{fonte}.jsonl"
+        if not caminho_alvo.exists():
+            print(
+                f"Aviso: arquivo da fonte '{fonte}' nao encontrado em "
+                f"{caminho_alvo}. Nada a purgar."
+            )
+            return
+        arquivos_jsonl = [caminho_alvo]
+    else:
+        arquivos_jsonl = sorted(dir_brutos.glob("*.jsonl"))
+
     print(
         f"{'Fonte':<16} | {'Antes':<5} | {'Antigo':<6} | {'Idiom':<5} | "
         f"{'Tema/R':<6} | {'Duplic':<6} | {'Mantid':<6} | {'Faltam'}"
     )
     print("-" * 82)
 
-    for caminho_jsonl in sorted(dir_brutos.glob("*.jsonl")):
+    for caminho_jsonl in arquivos_jsonl:
         id_fonte = caminho_jsonl.stem
         shutil.copy2(caminho_jsonl, dir_backup / caminho_jsonl.name)
 
@@ -95,4 +130,29 @@ def purgar_brutos() -> None:
 
 
 if __name__ == "__main__":
-    purgar_brutos()
+    analisador = argparse.ArgumentParser(
+        description=(
+            "Reaplica os filtros de coleta sobre os JSONL brutos ja gravados, "
+            "com backup automatico antes de regravar."
+        )
+    )
+    analisador.add_argument(
+        "--fonte",
+        type=str,
+        default=None,
+        help=(
+            "Processa apenas o arquivo <fonte>.jsonl, sem tocar nas demais "
+            "fontes. Se omitido, processa todas as fontes."
+        ),
+    )
+    analisador.add_argument(
+        "--data-minima",
+        type=str,
+        default=None,
+        help=(
+            "Data de corte no formato YYYY-MM-DD. Quando informada, sobrescreve "
+            "a janela padrao (hoje - janela_maxima_dias)."
+        ),
+    )
+    args = analisador.parse_args()
+    purgar_brutos(fonte=args.fonte, data_minima=args.data_minima)

@@ -193,6 +193,15 @@ fontes:
     nome: "Revista Oeste"
     urls_feed:
       - "https://revistaoeste.com/feed/"
+    # Paginacao recente das editorias prioriza materias atuais sobre o sitemap
+    # antigo de julho/2026, mitigando o vazamento temporal da fonte.
+    usar_sitemap: false
+    urls_listagem_paginada:
+      - "https://revistaoeste.com/politica/"
+      - "https://revistaoeste.com/brasil/"
+      - "https://revistaoeste.com/economia/"
+      - "https://revistaoeste.com/mundo/"
+    formato_paginacao: "{url}page/{pagina}/"
     grupo_divisao: treino
     espectro: direita
     direcao_padrao: 0.80 # nivel forte; espelha brasil_de_fato -0.80 (zera a media do treino)
