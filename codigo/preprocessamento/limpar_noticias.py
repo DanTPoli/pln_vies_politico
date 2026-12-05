@@ -104,6 +104,11 @@ PADROES_LINHA_RUIDO = [
     r"^(?:[\w\s]{2,30},\s*)?com informa[cç][oõ]es\b.*$",
     r"^published\b.*$",
     r"^a ordem de apresenta[cç][aã]o da agenda dos candidatos\b.*$",
+    # Rodapes residuais finais (Revista Oeste)
+    r"^para entender pol[ií]tica\b.*$",
+    r"^veja mais em\b.*$",
+    r"^como interpretar not[ií]cias\b.*$",
+    r"^mais artigos de\b.*$",
 ]
 REGEX_LINHAS_RUIDO = [re.compile(p, re.IGNORECASE) for p in PADROES_LINHA_RUIDO]
 
@@ -220,6 +225,24 @@ def mascarar_texto(
     return resultado.strip(), total_mascaras
 
 
+def calcular_rotulos_por_fonte(
+    dados_fonte: dict,
+    eh_opiniao: bool,
+    bonus_opiniao: float,
+) -> tuple[float, float]:
+    """Recalcula direcao e intensidade a partir da fonte no fontes.yaml.
+
+    Replica a logica de supervisao distante de coletar_noticias.py: a direcao
+    vem de direcao_padrao e a intensidade de intensidade_padrao; quando o artigo
+    e opiniao, soma-se o bonus de intensidade (limitado a 1.0).
+    """
+    direcao = float(dados_fonte["direcao_padrao"])
+    intensidade = float(dados_fonte["intensidade_padrao"])
+    if eh_opiniao:
+        intensidade = min(1.0, round(intensidade + bonus_opiniao, 4))
+    return direcao, intensidade
+
+
 def gerar_hash_conteudo(texto: str) -> str:
     so_alfanum = re.sub(r"\W+", "", texto.lower(), flags=re.UNICODE)
     return hashlib.sha256(so_alfanum.encode("utf-8")).hexdigest()
@@ -238,6 +261,7 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
         s.lower() for s in cfg_fontes["coleta"].get("segmentos_url_excluidos", [])
     ]
     mapa_fontes = {f["id"]: f for f in cfg_fontes["fontes"]}
+    bonus_opiniao = float(cfg_fontes["coleta"].get("bonus_intensidade_opiniao", 0.0))
     padroes_por_fonte = {
         id_f: compilar_regex_termos(dados_f.get("termos_mascarados", []))
         for id_f, dados_f in mapa_fontes.items()
@@ -312,6 +336,17 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
 
                 texto_completo = f"{titulo_limpo}\n\n{texto_limpo}" if titulo_limpo else texto_limpo
 
+                eh_opiniao = bool(reg.get("eh_opiniao", False))
+                dados_fonte = mapa_fontes.get(id_fonte)
+                if dados_fonte is not None:
+                    direcao_rotulo, intensidade_rotulo = calcular_rotulos_por_fonte(
+                        dados_fonte, eh_opiniao, bonus_opiniao
+                    )
+                else:
+                    # Fonte ausente do fontes.yaml: preserva os rotulos do .jsonl bruto
+                    direcao_rotulo = float(reg["direcao_rotulo"])
+                    intensidade_rotulo = float(reg["intensidade_rotulo"])
+
                 registros_limpos.append(
                     {
                         "id_artigo": hash_texto[:16],
@@ -322,15 +357,15 @@ def limpar_todos_artigos(inspecionar: bool = False) -> None:
                         "espectro": reg.get("espectro", ""),
                         "origem_descoberta": reg.get("origem_descoberta", ""),
                         "data_publicacao": reg.get("data_publicacao", ""),
-                        "eh_opiniao": bool(reg.get("eh_opiniao", False)),
+                        "eh_opiniao": eh_opiniao,
                         "titulo_limpo": titulo_limpo,
                         "texto_limpo": texto_limpo,
                         "texto_completo": texto_completo,
                         "qtd_palavras_brutas": int(reg.get("qtd_palavras", 0)),
                         "qtd_palavras_limpas": qtd_palavras_limpas,
                         "mascaras_portal": m_titulo + m_texto,
-                        "direcao_rotulo": float(reg["direcao_rotulo"]),
-                        "intensidade_rotulo": float(reg["intensidade_rotulo"]),
+                        "direcao_rotulo": direcao_rotulo,
+                        "intensidade_rotulo": intensidade_rotulo,
                     }
                 )
                 est["salvos"] += 1

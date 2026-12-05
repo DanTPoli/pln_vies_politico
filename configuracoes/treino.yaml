@@ -44,6 +44,20 @@ treinamento:
   # deslocamento na predicao final, neutralizando qualquer prior residual.
   # Se a chave faltar, o codigo assume False (comportamento antigo).
   centrar_alvo_direcao: true
+  # Selecao de epoca penalizando o vies medio de direcao entre fontes na
+  # validacao (que vem exclusivamente das 6 fontes de treino). Quando true, o
+  # criterio de escolha do melhor checkpoint e do early stopping passa a ser
+  # score = perda_validacao + peso_penalidade_vies_fonte * penalidade_vies,
+  # em que penalidade_vies = media dos |vies_por_fonte| na validacao
+  # (vies_por_fonte = media_prev - media_real das predicoes de direcao daquela
+  # fonte). Isso combate a memorizacao do estilo/epoca das redacoes das 6
+  # fontes de treino, preferindo epocas que acertam a direcao de forma
+  # equilibrada entre as fontes, nao apenas com a menor perda agregada.
+  # Default false = comportamento antigo (seleciona pela menor perda_validacao).
+  selecao_epoca_penaliza_vies: false
+  # Peso da penalidade de vies por fonte no score de selecao de epoca.
+  # Usado apenas quando selecao_epoca_penaliza_vies e true.
+  peso_penalidade_vies_fonte: 1.0
 
 dados:
   minimo_palavras: 80

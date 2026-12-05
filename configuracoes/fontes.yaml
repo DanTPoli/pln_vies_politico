@@ -75,8 +75,8 @@ fontes:
   # Calculo da media das 6 fontes de grupo_divisao=treino (centros contam 0.00):
   #   esquerda treino: brasil_de_fato -0.80 (forte), carta_capital -0.65 (moderado)
   #   centro treino:   agencia_brasil 0.00, bbc_brasil 0.00
-  #   direita treino:  revista_oeste +0.65 (moderado), o_antagonista +0.80 (forte)
-  #   media = (-0.80 - 0.65 + 0.00 + 0.00 + 0.65 + 0.80) / 6 = 0.00
+  #   direita treino:  revista_oeste +0.80 (forte), o_antagonista +0.65 (moderado)
+  #   media = (-0.80 - 0.65 + 0.00 + 0.00 + 0.80 + 0.65) / 6 = 0.00
   # Teste (tambem espelhado): brasil_247 -0.80 (forte), cnn_brasil 0.00,
   #   pleno_news +0.80 (forte) -> soma 0.00, sem prior de lado.
   # Observacao: 'intensidade_padrao' NAO e simetrica de proposito; reflete o
@@ -193,9 +193,18 @@ fontes:
     nome: "Revista Oeste"
     urls_feed:
       - "https://revistaoeste.com/feed/"
+    # Paginacao recente das editorias prioriza materias atuais sobre o sitemap
+    # antigo de julho/2026, mitigando o vazamento temporal da fonte.
+    usar_sitemap: false
+    urls_listagem_paginada:
+      - "https://revistaoeste.com/politica/"
+      - "https://revistaoeste.com/brasil/"
+      - "https://revistaoeste.com/economia/"
+      - "https://revistaoeste.com/mundo/"
+    formato_paginacao: "{url}page/{pagina}/"
     grupo_divisao: treino
     espectro: direita
-    direcao_padrao: 0.65 # nivel moderado; espelha carta_capital -0.65
+    direcao_padrao: 0.80 # nivel forte; espelha brasil_de_fato -0.80 (zera a media do treino)
     intensidade_padrao: 0.65
     padroes_url_opiniao: ["/opiniao/", "/colunistas/", "/revista/"]
     termos_mascarados: ["Revista Oeste", "Oeste"]
@@ -214,7 +223,7 @@ fontes:
     formato_paginacao: "{url}page/{pagina}/"
     grupo_divisao: treino
     espectro: direita
-    direcao_padrao: 0.80 # nivel forte; espelha brasil_de_fato -0.80 (zera a media do treino)
+    direcao_padrao: 0.65 # nivel moderado; espelha carta_capital -0.65
     intensidade_padrao: 0.65
     padroes_url_opiniao: ["/opiniao/", "/colunas/", "/editorial/"]
     termos_mascarados: ["O Antagonista", "Antagonista", "Crusoé", "Crusoe"]

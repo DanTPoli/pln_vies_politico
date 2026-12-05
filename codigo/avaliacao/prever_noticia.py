@@ -94,6 +94,9 @@ class PreditorVies:
         self.comprimento_maximo = int(self.metadados["comprimento_maximo_tokens"])
         self.tokens_inicio = self.metadados.get("tokens_inicio")
         self.tokens_fim = self.metadados.get("tokens_fim")
+        # Deslocamento da centragem usado no treino; fallback 0.0 mantem
+        # compatibilidade com checkpoints antigos que nao gravavam a chave.
+        self.deslocamento_direcao = float(self.metadados.get("deslocamento_direcao", 0.0))
         self.usa_inicio_fim = (
             self.tokens_inicio is not None and self.tokens_fim is not None
         )
@@ -155,8 +158,13 @@ class PreditorVies:
                 attention_mask=attention_mask,
             )
 
+        # Re-somamos o deslocamento da centragem apos o tanh (que o modelo
+        # aprendeu a prever no espaco centrado) e aplicamos clip em [-1, 1],
+        # pois o tanh garante essa faixa so antes da re-soma.
+        direcao = max(-1.0, min(1.0, float(dir_tensor.item()) + self.deslocamento_direcao))
+
         return (
-            float(dir_tensor.item()),
+            direcao,
             float(int_tensor.item()),
             tokens_usados,
             total_tokens_brutos,
